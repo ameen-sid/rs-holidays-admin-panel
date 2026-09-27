@@ -1,0 +1,57 @@
+/* Admin Layout Styling */
+:root {
+  --primary-red: #e11d48;
+  --primary-red-hover: #be123c;
+  --primary-red-subtle: #fff1f2;
+  --primary-red-border: #fecdd3;
+  --sidebar-width: 250px;
+  --navbar-height: 64px;
+  --text-dark: #0f172a;
+  --text-muted: #64748b;
+  --text-light: #94a3b8;
+  --border-color: #e2e8f0;
+  --bg-page: #f8fafc;
+  --card-bg: #ffffff;
+}
+
+body {
+  margin: 0;
+  padding: 0;
+  font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  background-color: var(--bg-page);
+  color: var(--text-dark);
+  -webkit-font-smoothing: antialiased;
+}
+
+.admin-layout-wrapper {
+  display: flex;
+  min-height: 100vh;
+  width: 100%;
+  background-color: var(--bg-page);
+  position: relative;
+}
+
+.admin-main-container {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0; /* Prevents flex children from overflowing */
+  margin-left: var(--sidebar-width);
+  transition: margin-left 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.admin-main-container.sidebar-collapsed {
+  margin-left: 72px;
+}
+
+.admin-content-area {
+  flex: 1;
+  padding: 1.75rem 2rem 3rem 2rem;
+  overflow-y: auto;
+}
+
+@media (max-width: 992px) {
+  .admin-main-container {
+    margin-left: 0;
+  }
+}

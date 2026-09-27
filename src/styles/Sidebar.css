@@ -1,0 +1,283 @@
+/* Sidebar Styling matching the screenshot with toggle button support */
+.app-sidebar {
+  width: var(--sidebar-width);
+  height: 100vh;
+  position: fixed;
+  top: 0;
+  left: 0;
+  background: #ffffff;
+  border-right: 1px solid #eef2f6;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  z-index: 100;
+  overflow: hidden;
+  transition: width 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+/* Collapsed Sidebar Rail Mode */
+.app-sidebar.collapsed {
+  width: 72px;
+}
+
+/* Sidebar Header & Brand */
+.sidebar-header {
+  padding: 1.15rem 1rem 1.15rem 1.25rem;
+  border-bottom: 1px solid #f1f5f9;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sidebar-brand-box {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+}
+
+.sidebar-logo-img {
+  height: 44px;
+  width: auto;
+  max-width: 140px;
+  object-fit: contain;
+  transition: all 0.2s ease;
+}
+
+/* Sidebar Toggle Button on Right Side of RS Logo */
+.sidebar-toggle-btn {
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
+  border-radius: 8px;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  color: #475569;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  font-size: 1.05rem;
+  transition: all 0.2s ease;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+}
+
+.sidebar-toggle-btn:hover {
+  background: #fff1f2;
+  color: #e11d48;
+  border-color: #fecdd3;
+  transform: scale(1.04);
+}
+
+/* Header state when collapsed */
+.app-sidebar.collapsed .sidebar-header {
+  padding: 1rem 0.5rem;
+  flex-direction: column;
+  justify-content: center;
+  gap: 12px;
+}
+
+.app-sidebar.collapsed .sidebar-logo-img {
+  height: 30px;
+  max-width: 44px;
+}
+
+.sidebar-tagline {
+  font-size: 0.62rem;
+  font-weight: 700;
+  color: #64748b;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+/* Navigation Menu */
+.sidebar-nav-container {
+  flex: 1;
+  padding: 1.25rem 0.85rem;
+  overflow-y: auto;
+}
+
+.app-sidebar.collapsed .sidebar-nav-container {
+  padding: 1rem 0.45rem;
+}
+
+.nav-section-title {
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: #94a3b8;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 0 0.75rem 0.5rem 0.75rem;
+  margin: 0;
+}
+
+.sidebar-nav-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+/* Main Menu Item: Packages Active Pill */
+.sidebar-item-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.7rem 0.95rem;
+  border-radius: 10px;
+  border: none;
+  font-size: 0.885rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  text-decoration: none;
+}
+
+.sidebar-item-btn.active-primary {
+  background-color: #e11d48;
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(225, 29, 72, 0.25);
+}
+
+.sidebar-item-btn.active-primary:hover {
+  background-color: #be123c;
+}
+
+.sidebar-item-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.sidebar-icon {
+  font-size: 1.1rem;
+}
+
+.sidebar-chevron {
+  font-size: 0.8rem;
+  transition: transform 0.2s ease;
+}
+
+/* Collapsed Navigation Adjustments */
+.app-sidebar.collapsed .sidebar-item-btn {
+  padding: 0.75rem 0;
+  justify-content: center;
+}
+
+.app-sidebar.collapsed .sidebar-item-left {
+  gap: 0;
+  justify-content: center;
+}
+
+/* Submenu container */
+.sidebar-submenu {
+  list-style: none;
+  padding: 0.4rem 0 0.4rem 0.75rem;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.submenu-item-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0.55rem 0.85rem;
+  border-radius: 8px;
+  font-size: 0.835rem;
+  font-weight: 500;
+  color: #475569;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  text-align: left;
+  transition: all 0.15s ease;
+}
+
+.submenu-item-btn:hover {
+  color: #0f172a;
+  background: #f1f5f9;
+}
+
+.submenu-item-btn.active-subitem {
+  color: #e11d48;
+  background-color: #fff1f2;
+  font-weight: 600;
+}
+
+.active-dot-indicator {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background-color: #e11d48;
+  display: inline-block;
+}
+
+/* Bottom Brand Graphic & Footer */
+.sidebar-footer-wrapper {
+  position: relative;
+  padding: 1.25rem 1rem 1rem 1rem;
+  margin-top: auto;
+  overflow: hidden;
+}
+
+/* Visual waves on bottom of sidebar matching ss */
+.sidebar-deco-graphic {
+  position: relative;
+  width: 100%;
+  height: 90px;
+  margin-bottom: 0.5rem;
+}
+
+.deco-wave-red {
+  position: absolute;
+  bottom: 0;
+  left: -20px;
+  width: 130px;
+  height: 100px;
+  background: linear-gradient(135deg, #e11d48 0%, #be123c 100%);
+  clip-path: polygon(0 40%, 100% 100%, 0 100%);
+  z-index: 2;
+}
+
+.deco-wave-blue {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 160px;
+  height: 110px;
+  background: linear-gradient(135deg, #1e3a8a 0%, #0284c7 100%);
+  clip-path: polygon(0 20%, 90% 90%, 0 100%);
+  z-index: 1;
+}
+
+.deco-airplane {
+  position: absolute;
+  bottom: 30px;
+  right: 25px;
+  color: #cbd5e1;
+  font-size: 1.8rem;
+  transform: rotate(-35deg);
+  opacity: 0.85;
+}
+
+.sidebar-copyright-text {
+  font-size: 0.72rem;
+  color: #64748b;
+  line-height: 1.4;
+  margin: 0;
+  position: relative;
+  z-index: 5;
+}
+
+.sidebar-copyright-text strong {
+  display: block;
+  color: #334155;
+  font-weight: 600;
+}
