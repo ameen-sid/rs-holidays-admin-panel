@@ -7,7 +7,15 @@ export function Sidebar({
   isSidebarCollapsed,
   setIsSidebarCollapsed,
 }) {
-  const [isPackagesOpen, setIsPackagesOpen] = useState(true);
+  const [isPackagesOpen, setIsPackagesOpen] = useState(
+    currentView.includes("package")
+  );
+  const [isTripsOpen, setIsTripsOpen] = useState(
+    currentView.includes("trip") || !currentView.includes("package")
+  );
+
+  const isPackagesActive = currentView === "all-packages" || currentView === "add-package";
+  const isTripsActive = currentView === "all-trips" || currentView === "add-trip";
 
   const handleToggleSidebar = () => {
     setIsSidebarCollapsed(!isSidebarCollapsed);
@@ -15,11 +23,19 @@ export function Sidebar({
 
   const handlePackagesClick = () => {
     if (isSidebarCollapsed) {
-      // If collapsed, clicking packages icon expands sidebar and shows menu
       setIsSidebarCollapsed(false);
       setIsPackagesOpen(true);
     } else {
       setIsPackagesOpen(!isPackagesOpen);
+    }
+  };
+
+  const handleTripsClick = () => {
+    if (isSidebarCollapsed) {
+      setIsSidebarCollapsed(false);
+      setIsTripsOpen(true);
+    } else {
+      setIsTripsOpen(!isTripsOpen);
     }
   };
 
@@ -54,17 +70,82 @@ export function Sidebar({
         </button>
       </div>
 
-      {/* Nav Menu - ONLY Packages Page as requested */}
+      {/* Nav Menu */}
       <div className="sidebar-nav-container">
+        {!isSidebarCollapsed && (
+          <div className="nav-section-title">Navigation</div>
+        )}
         <ul className="sidebar-nav-list">
+          {/* 1. UPCOMING TRIPS / DEPARTURES */}
           <li>
-            {/* Packages item pill */}
             <button
               type="button"
-              className="sidebar-item-btn active-primary"
+              className={`sidebar-item-btn ${isTripsActive ? "active-primary" : ""}`}
+              onClick={handleTripsClick}
+              aria-expanded={isTripsOpen}
+              title="Upcoming Trips & Departures"
+            >
+              <div className="sidebar-item-left">
+                <i className="bi bi-calendar2-week sidebar-icon" />
+                {!isSidebarCollapsed && <span>Upcoming Trips</span>}
+              </div>
+              {!isSidebarCollapsed && (
+                <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                  <i
+                    className={`bi bi-chevron-down sidebar-chevron ${
+                      isTripsOpen ? "rotate-chevron" : ""
+                    }`}
+                    style={{
+                      transform: isTripsOpen ? "rotate(180deg)" : "rotate(0deg)",
+                    }}
+                  />
+                </div>
+              )}
+            </button>
+
+            {/* Submenu: All Departures & Schedule New Trip */}
+            {!isSidebarCollapsed && isTripsOpen && (
+              <ul className="sidebar-submenu">
+                <li>
+                  <button
+                    type="button"
+                    className={`submenu-item-btn ${
+                      currentView === "all-trips" ? "active-subitem" : ""
+                    }`}
+                    onClick={() => setCurrentView("all-trips")}
+                  >
+                    {currentView === "all-trips" && (
+                      <span className="active-dot-indicator" />
+                    )}
+                    <span>All Departures</span>
+                  </button>
+                </li>
+                <li>
+                  <button
+                    type="button"
+                    className={`submenu-item-btn ${
+                      currentView === "add-trip" ? "active-subitem" : ""
+                    }`}
+                    onClick={() => setCurrentView("add-trip")}
+                  >
+                    {currentView === "add-trip" && (
+                      <span className="active-dot-indicator" />
+                    )}
+                    <span>Schedule Trip</span>
+                  </button>
+                </li>
+              </ul>
+            )}
+          </li>
+
+          {/* 2. TOUR PACKAGES (CATALOG PRODUCT) */}
+          <li style={{ marginTop: "4px" }}>
+            <button
+              type="button"
+              className={`sidebar-item-btn ${isPackagesActive ? "active-primary" : ""}`}
               onClick={handlePackagesClick}
               aria-expanded={isPackagesOpen}
-              title="Packages"
+              title="Tour Packages"
             >
               <div className="sidebar-item-left">
                 <i className="bi bi-map sidebar-icon" />

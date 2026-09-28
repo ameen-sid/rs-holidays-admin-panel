@@ -121,7 +121,7 @@
   gap: 4px;
 }
 
-/* Main Menu Item: Packages Active Pill */
+/* Main Menu Item: Sidebar Nav Item */
 .sidebar-item-btn {
   width: 100%;
   display: flex;
@@ -135,6 +135,13 @@
   cursor: pointer;
   transition: all 0.2s ease;
   text-decoration: none;
+  background-color: transparent;
+  color: #334155;
+}
+
+.sidebar-item-btn:hover:not(.active-primary) {
+  background-color: #f8fafc;
+  color: #0f172a;
 }
 
 .sidebar-item-btn.active-primary {
@@ -145,6 +152,20 @@
 
 .sidebar-item-btn.active-primary:hover {
   background-color: #be123c;
+}
+
+.sidebar-item-badge {
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 12px;
+  background: #f1f5f9;
+  color: #475569;
+}
+
+.sidebar-item-btn.active-primary .sidebar-item-badge {
+  background: rgba(255, 255, 255, 0.25);
+  color: #ffffff;
 }
 
 .sidebar-item-left {
