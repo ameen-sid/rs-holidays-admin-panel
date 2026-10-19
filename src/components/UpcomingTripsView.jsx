@@ -7,6 +7,7 @@ import {
   coordinatorPresets,
 } from "../data/tripsData";
 import { initialPackages } from "../data/packagesData";
+import DepartureDetailView from "./DepartureDetailView";
 import "../styles/UpcomingTrips.css";
 
 export function UpcomingTripsView({ currentView, setCurrentView, searchQuery: globalSearch = "" }) {
@@ -409,6 +410,20 @@ export function UpcomingTripsView({ currentView, setCurrentView, searchQuery: gl
         return "open";
     }
   };
+
+  // If a departure is clicked to "See Departure", show the dedicated Departure Details & Customer Manifest page
+  if (selectedManifestTrip) {
+    return (
+      <DepartureDetailView
+        trip={selectedManifestTrip}
+        onBack={() => setSelectedManifestTrip(null)}
+        onEditTrip={(tripToEdit) => {
+          setSelectedManifestTrip(null);
+          handleEditTrip(tripToEdit);
+        }}
+      />
+    );
+  }
 
   return (
     <div className="trips-page-container">
@@ -1293,11 +1308,11 @@ export function UpcomingTripsView({ currentView, setCurrentView, searchQuery: gl
                         <div className="trip-card-actions">
                           <button
                             type="button"
-                            className="btn-icon-action primary"
+                            className="btn-see-departure-chip"
                             onClick={() => setSelectedManifestTrip(trip)}
-                            title="View Departure Manifest & Details"
+                            title="See Departure Details & Customer Roster"
                           >
-                            <i className="bi bi-file-earmark-text" />
+                            <i className="bi bi-eye-fill" /> See Departure
                           </button>
                           <button
                             type="button"
@@ -1471,11 +1486,11 @@ export function UpcomingTripsView({ currentView, setCurrentView, searchQuery: gl
                             <div style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
                               <button
                                 type="button"
-                                className="btn-icon-action primary"
+                                className="btn-see-departure-chip"
                                 onClick={() => setSelectedManifestTrip(trip)}
-                                title="View Manifest"
+                                title="See Departure Details & Customer Roster"
                               >
-                                <i className="bi bi-file-earmark-text" />
+                                <i className="bi bi-eye-fill" /> See Departure
                               </button>
                               <button
                                 type="button"
@@ -1511,145 +1526,6 @@ export function UpcomingTripsView({ currentView, setCurrentView, searchQuery: gl
               </div>
             </div>
           )}
-        </div>
-      )}
-
-      {/* =========================================================
-         TRIP MANIFEST / DETAILS MODAL
-         ========================================================= */}
-      {selectedManifestTrip && (
-        <div
-          className="modal-backdrop-overlay"
-          onClick={() => setSelectedManifestTrip(null)}
-        >
-          <div
-            className="modal-dialog-box"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="modal-dialog-header">
-              <div>
-                <h3 className="modal-dialog-title">Departure Manifest</h3>
-                <span style={{ fontSize: "0.75rem", color: "#64748b" }}>
-                  Batch Code: {selectedManifestTrip.batchCode}
-                </span>
-              </div>
-              <button
-                type="button"
-                className="modal-close-btn"
-                onClick={() => setSelectedManifestTrip(null)}
-              >
-                ✕
-              </button>
-            </div>
-
-            <div className="modal-dialog-body">
-              <div className="manifest-hero-card">
-                <img
-                  src={selectedManifestTrip.image}
-                  alt={selectedManifestTrip.packageName}
-                />
-                <div>
-                  <h4 style={{ margin: "0 0 4px 0", color: "#0f172a" }}>
-                    {selectedManifestTrip.packageName}
-                  </h4>
-                  <div style={{ fontSize: "0.8rem", color: "#64748b", marginBottom: 6 }}>
-                    {selectedManifestTrip.destination} • {selectedManifestTrip.duration}
-                  </div>
-                  <span className={`status-pill ${getStatusClass(selectedManifestTrip.status)}`}>
-                    <span className="status-dot" />
-                    {selectedManifestTrip.status}
-                  </span>
-                </div>
-              </div>
-
-              <div className="manifest-grid">
-                <div className="manifest-item">
-                  <span className="manifest-item-label">Departure</span>
-                  <span className="manifest-item-val">
-                    {formatDateDisplay(selectedManifestTrip.departureDate)} at {selectedManifestTrip.departureTime}
-                  </span>
-                </div>
-                <div className="manifest-item">
-                  <span className="manifest-item-label">Return</span>
-                  <span className="manifest-item-val">
-                    {formatDateDisplay(selectedManifestTrip.returnDate)} at {selectedManifestTrip.returnTime}
-                  </span>
-                </div>
-                <div className="manifest-item">
-                  <span className="manifest-item-label">Boarding Station</span>
-                  <span className="manifest-item-val">{selectedManifestTrip.pickupLocation}</span>
-                </div>
-                <div className="manifest-item">
-                  <span className="manifest-item-label">Vehicle Assigned</span>
-                  <span className="manifest-item-val">{selectedManifestTrip.vehicleType || "Volvo AC Semi-Sleeper"}</span>
-                </div>
-                <div className="manifest-item">
-                  <span className="manifest-item-label">Seat Inventory</span>
-                  <span className="manifest-item-val">
-                    {selectedManifestTrip.bookedSeats} Booked / {selectedManifestTrip.totalSeats} Total ({selectedManifestTrip.availableSeats} Available)
-                  </span>
-                </div>
-                <div className="manifest-item">
-                  <span className="manifest-item-label">Batch Price</span>
-                  <span className="manifest-item-val" style={{ color: "#e11d48" }}>
-                    ₹{selectedManifestTrip.price.toLocaleString("en-IN")} per traveller
-                  </span>
-                </div>
-                <div className="manifest-item">
-                  <span className="manifest-item-label">Trip Coordinator</span>
-                  <span className="manifest-item-val">
-                    {selectedManifestTrip.tripCoordinator.name} ({selectedManifestTrip.tripCoordinator.phone})
-                  </span>
-                </div>
-                <div className="manifest-item">
-                  <span className="manifest-item-label">Booking Deadline</span>
-                  <span className="manifest-item-val">
-                    {selectedManifestTrip.bookingDeadline
-                      ? new Date(selectedManifestTrip.bookingDeadline).toLocaleString("en-IN")
-                      : "48 hours prior"}
-                  </span>
-                </div>
-              </div>
-
-              {selectedManifestTrip.notes && (
-                <div
-                  style={{
-                    background: "#fffbeb",
-                    border: "1px solid #fef3c7",
-                    borderRadius: "8px",
-                    padding: "10px 14px",
-                    fontSize: "0.825rem",
-                    color: "#92400e",
-                  }}
-                >
-                  <strong>Passenger Notice: </strong>
-                  {selectedManifestTrip.notes}
-                </div>
-              )}
-            </div>
-
-            <div className="modal-dialog-footer">
-              <button
-                type="button"
-                className="btn-secondary-white"
-                onClick={() => window.print()}
-              >
-                <i className="bi bi-printer" />
-                <span>Print Manifest</span>
-              </button>
-              <button
-                type="button"
-                className="btn-primary-red"
-                onClick={() => {
-                  triggerToast("Traveller passenger list exported to CSV");
-                  setSelectedManifestTrip(null);
-                }}
-              >
-                <i className="bi bi-download" />
-                <span>Export Passenger CSV</span>
-              </button>
-            </div>
-          </div>
         </div>
       )}
     </div>
