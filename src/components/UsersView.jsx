@@ -1,9 +1,96 @@
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useCallback } from "react";
 import { initialUsers } from "../data/usersData";
+import { usersApi } from "../services/api";
 import "../styles/Users.css";
 
 export function UsersView({ searchQuery: globalSearch = "" }) {
   const [usersList, setUsersList] = useState(initialUsers);
+  const [loading, setLoading] = useState(false);
+  const [pendingAgents, setPendingAgents] = useState([]);
+  const [actionLoadingId, setActionLoadingId] = useState(null);
+  const [rejectingAgent, setRejectingAgent] = useState(null);
+  const [rejectReason, setRejectReason] = useState("");
+
+  const loadUsersFromBackend = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await usersApi.getAll({ limit: 100 });
+      if (res?.data && Array.isArray(res.data)) {
+        const pending = res.data.filter(
+          (u) => u.role === "AGENT" && u.accountStatus === "PENDING_APPROVAL"
+        );
+        setPendingAgents(pending);
+
+        if (res.data.length > 0) {
+          const mapped = res.data.map((u) => ({
+            id: u.id,
+            name: u.name || "Agent / User",
+            email: u.email,
+            phone: u.mobile || "+91 98765 43210",
+            city: "India",
+            state: "",
+            role: u.role === "AGENT" ? "Travel Agent" : u.role === "ADMIN" ? "Administrator" : "User",
+            accountStatus: u.accountStatus === "SUSPENDED" ? "Suspended" : u.accountStatus === "PENDING_APPROVAL" ? "Pending Approval" : "Active",
+            avatar: null,
+            totalBookings: 0,
+            totalSpent: "₹0",
+            createdAt: u.createdAt,
+            isEmailVerified: u.isEmailVerified,
+            lastLogin: {
+              timestamp: new Date(u.createdAt).toLocaleDateString(),
+              timeAgo: "Recently",
+              ipAddress: "127.0.0.1",
+              location: "India",
+              isp: "Broadband",
+              device: "Desktop",
+              deviceType: "Desktop",
+              authMethod: "Password",
+              sessionStatus: u.accountStatus === "ACTIVE" ? "Active Today" : "Offline",
+            },
+          }));
+          setUsersList(mapped);
+        }
+      }
+    } catch (err) {
+      console.warn("Backend users unavailable:", err);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadUsersFromBackend();
+  }, [loadUsersFromBackend]);
+
+  const handleApproveAgent = async (agentId, agentName) => {
+    setActionLoadingId(agentId);
+    try {
+      await usersApi.approveAgent(agentId);
+      triggerToast(`Agent "${agentName}" verified & approved! Notification email sent.`);
+      await loadUsersFromBackend();
+    } catch (err) {
+      alert(err.message || "Failed to approve agent.");
+    } finally {
+      setActionLoadingId(null);
+    }
+  };
+
+  const handleRejectAgent = async (e) => {
+    e.preventDefault();
+    if (!rejectingAgent) return;
+    setActionLoadingId(rejectingAgent.id);
+    try {
+      await usersApi.rejectAgent(rejectingAgent.id, rejectReason.trim());
+      triggerToast(`Agent "${rejectingAgent.name}" rejected.`);
+      setRejectingAgent(null);
+      setRejectReason("");
+      await loadUsersFromBackend();
+    } catch (err) {
+      alert(err.message || "Failed to reject agent.");
+    } finally {
+      setActionLoadingId(null);
+    }
+  };
   const [localSearch, setLocalSearch] = useState("");
   const [sessionFilter, setSessionFilter] = useState("All");
   const [deviceFilter, setDeviceFilter] = useState("All");
@@ -129,6 +216,175 @@ export function UsersView({ searchQuery: globalSearch = "" }) {
   return (
     <div className="users-view-container">
       {/* Header Bar */}
+      {/* Pending Agent Verifications Alert & Section */}
+      {pendingAgents.length > 0 && (
+        <div
+          className="card border-0 shadow-sm mb-4"
+          style={{
+            borderRadius: "14px",
+            background: "linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%)",
+            borderLeft: "6px solid #f59e0b",
+          }}
+        >
+          <div className="card-body p-4">
+            <div className="d-flex align-items-center justify-content-between mb-3">
+              <div className="d-flex align-items-center gap-2">
+                <div
+                  className="rounded-circle d-flex align-items-center justify-content-center text-white"
+                  style={{ width: "36px", height: "36px", backgroundColor: "#f59e0b" }}
+                >
+                  <i className="bi bi-person-badge-fill" style={{ fontSize: "1.1rem" }} />
+                </div>
+                <div>
+                  <h5 className="fw-bold mb-0 text-dark">
+                    Pending Travel Agent Verification Requests ({pendingAgents.length})
+                  </h5>
+                  <p className="text-muted small mb-0">
+                    The following registered travel partners are awaiting your administrative approval before they can access the agent portal.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="btn btn-sm btn-outline-dark rounded-pill px-3"
+                onClick={loadUsersFromBackend}
+              >
+                <i className="bi bi-arrow-clockwise" /> Refresh
+              </button>
+            </div>
+
+            <div className="table-responsive bg-white rounded-3 shadow-sm border">
+              <table className="table table-hover align-middle mb-0">
+                <thead style={{ backgroundColor: "#f8fafc", fontSize: "0.85rem" }}>
+                  <tr>
+                    <th className="py-3 px-3">Agent Name</th>
+                    <th className="py-3">Email Address</th>
+                    <th className="py-3">Contact</th>
+                    <th className="py-3">Email Status</th>
+                    <th className="py-3">Applied On</th>
+                    <th className="py-3 text-end px-3">Verification Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {pendingAgents.map((agent) => (
+                    <tr key={agent.id}>
+                      <td className="px-3">
+                        <div className="fw-bold text-dark">{agent.name || "Agent"}</div>
+                        <span className="badge bg-warning text-dark" style={{ fontSize: "0.72rem" }}>
+                          PENDING APPROVAL
+                        </span>
+                      </td>
+                      <td>
+                        <span className="text-dark">{agent.email}</span>
+                      </td>
+                      <td>
+                        <span className="text-muted">{agent.mobile || "N/A"}</span>
+                      </td>
+                      <td>
+                        {agent.isEmailVerified ? (
+                          <span className="badge bg-success-subtle text-success border border-success-subtle">
+                            <i className="bi bi-check-circle-fill me-1" /> Email Verified
+                          </span>
+                        ) : (
+                          <span className="badge bg-secondary-subtle text-secondary border">
+                            <i className="bi bi-clock me-1" /> Unverified Email
+                          </span>
+                        )}
+                      </td>
+                      <td className="text-muted small">
+                        {agent.createdAt ? new Date(agent.createdAt).toLocaleDateString() : "Recently"}
+                      </td>
+                      <td className="text-end px-3">
+                        <div className="d-flex align-items-center justify-content-end gap-2">
+                          <button
+                            type="button"
+                            disabled={actionLoadingId === agent.id}
+                            className="btn btn-sm btn-success rounded-pill px-3 d-inline-flex align-items-center gap-1"
+                            onClick={() => handleApproveAgent(agent.id, agent.name)}
+                          >
+                            <i className="bi bi-check-lg" />
+                            <span>{actionLoadingId === agent.id ? "Approving..." : "Approve Agent"}</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={actionLoadingId === agent.id}
+                            className="btn btn-sm btn-outline-danger rounded-pill px-3"
+                            onClick={() => {
+                              setRejectingAgent(agent);
+                              setRejectReason("");
+                            }}
+                          >
+                            <i className="bi bi-x-lg me-1" />
+                            Reject
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Rejection Reason Modal */}
+      {rejectingAgent && (
+        <div
+          className="modal fade show d-block"
+          tabIndex="-1"
+          style={{ backgroundColor: "rgba(0,0,0,0.55)", zIndex: 1060 }}
+        >
+          <div className="modal-dialog modal-dialog-centered">
+            <div className="modal-content border-0 shadow-lg rounded-4 p-4">
+              <div className="modal-header border-0 pb-0">
+                <h5 className="modal-title fw-bold text-danger d-flex align-items-center gap-2">
+                  <i className="bi bi-shield-x" /> Reject Agent Verification
+                </h5>
+                <button
+                  type="button"
+                  className="btn-close"
+                  onClick={() => setRejectingAgent(null)}
+                />
+              </div>
+              <form onSubmit={handleRejectAgent}>
+                <div className="modal-body py-3">
+                  <p className="text-muted small mb-3">
+                    Are you sure you want to decline verification for <strong>{rejectingAgent.name}</strong> ({rejectingAgent.email})?
+                  </p>
+                  <label className="form-label small fw-bold text-dark">
+                    Reason for Rejection (Optional)
+                  </label>
+                  <textarea
+                    className="form-control rounded-3"
+                    rows="3"
+                    placeholder="e.g. Incomplete agency documents or invalid contact details."
+                    value={rejectReason}
+                    onChange={(e) => setRejectReason(e.target.value)}
+                  />
+                </div>
+                <div className="modal-footer border-0 pt-0 d-flex justify-content-end gap-2">
+                  <button
+                    type="button"
+                    className="btn btn-light rounded-pill px-3"
+                    onClick={() => setRejectingAgent(null)}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={actionLoadingId === rejectingAgent.id}
+                    className="btn btn-danger rounded-pill px-4 fw-bold"
+                  >
+                    {actionLoadingId === rejectingAgent.id ? "Rejecting..." : "Confirm Rejection"}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        </div>
+      )}
+
       <div className="users-header-bar">
         <div className="users-header-title-box">
           <h1>

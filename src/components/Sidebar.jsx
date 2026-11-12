@@ -7,82 +7,52 @@ export function Sidebar({
   isSidebarCollapsed,
   setIsSidebarCollapsed,
 }) {
-  const [isCouponsOpen, setIsCouponsOpen] = useState(
-    currentView.includes("coupon")
-  );
-  const [isBookingsOpen, setIsBookingsOpen] = useState(
-    currentView.includes("booking")
-  );
-  const [isPackagesOpen, setIsPackagesOpen] = useState(
-    currentView.includes("package")
-  );
-  const [isTripsOpen, setIsTripsOpen] = useState(
-    currentView.includes("trip")
-  );
+  const [isPackagesOpen, setIsPackagesOpen] = useState(currentView.includes("package"));
+  const [isBookingsOpen, setIsBookingsOpen] = useState(currentView.includes("booking"));
+  const [isBlogsOpen, setIsBlogsOpen] = useState(currentView.includes("blog"));
+  const [isCouponsOpen, setIsCouponsOpen] = useState(currentView.includes("coupon"));
 
   const isDashboardActive = currentView === "dashboard" || currentView === "admin";
-  const isCouponsActive = currentView === "all-coupons" || currentView === "add-coupon" || currentView.includes("coupon");
-  const isBookingsActive = currentView === "all-bookings" || currentView === "add-booking" || currentView.includes("booking");
-  const isPackagesActive = currentView === "all-packages" || currentView === "add-package";
-  const isTripsActive = currentView === "all-trips" || currentView === "add-trip";
-  const isUsersActive = currentView === "users" || currentView === "user-logins" || currentView.includes("user");
+  const isPackagesActive  = currentView === "all-packages" || currentView === "add-package";
+  const isBookingsActive  = currentView === "all-bookings" || currentView === "add-booking" || currentView.includes("booking");
+  const isBlogsActive     = currentView === "all-blogs" || currentView === "add-blog" || currentView.includes("blog");
+  const isCouponsActive   = currentView === "all-coupons" || currentView === "add-coupon" || currentView.includes("coupon");
+  const isUsersActive     = currentView === "users" || currentView === "user-logins" || currentView.includes("user");
 
-  const handleToggleSidebar = () => {
-    setIsSidebarCollapsed(!isSidebarCollapsed);
-  };
+  const handleToggleSidebar = () => setIsSidebarCollapsed(!isSidebarCollapsed);
 
-  const handleCouponsClick = () => {
-    if (isSidebarCollapsed) {
-      setIsSidebarCollapsed(false);
-      setIsCouponsOpen(true);
-    } else {
-      setIsCouponsOpen(!isCouponsOpen);
-    }
+  const handlePackagesClick = () => {
+    if (isSidebarCollapsed) { setIsSidebarCollapsed(false); setIsPackagesOpen(true); }
+    else { setIsPackagesOpen(!isPackagesOpen); }
   };
 
   const handleBookingsClick = () => {
-    if (isSidebarCollapsed) {
-      setIsSidebarCollapsed(false);
-      setIsBookingsOpen(true);
-    } else {
-      setIsBookingsOpen(!isBookingsOpen);
-    }
+    if (isSidebarCollapsed) { setIsSidebarCollapsed(false); setIsBookingsOpen(true); }
+    else { setIsBookingsOpen(!isBookingsOpen); }
   };
 
-  const handlePackagesClick = () => {
-    if (isSidebarCollapsed) {
-      setIsSidebarCollapsed(false);
-      setIsPackagesOpen(true);
-    } else {
-      setIsPackagesOpen(!isPackagesOpen);
-    }
+  const handleBlogsClick = () => {
+    if (isSidebarCollapsed) { setIsSidebarCollapsed(false); setIsBlogsOpen(true); }
+    else { setIsBlogsOpen(!isBlogsOpen); }
   };
 
-  const handleTripsClick = () => {
-    if (isSidebarCollapsed) {
-      setIsSidebarCollapsed(false);
-      setIsTripsOpen(true);
-    } else {
-      setIsTripsOpen(!isTripsOpen);
-    }
+  const handleCouponsClick = () => {
+    if (isSidebarCollapsed) { setIsSidebarCollapsed(false); setIsCouponsOpen(true); }
+    else { setIsCouponsOpen(!isCouponsOpen); }
   };
 
   return (
     <aside className={`app-sidebar ${isSidebarCollapsed ? "collapsed" : ""}`}>
-      {/* Top Header & Logo with Toggle Button on the right */}
+      {/* Top Header & Logo */}
       <div className="sidebar-header">
         <div className="sidebar-brand-box">
           <img
             src="/images/RS-logo.png"
             alt="RS Holidays"
             className="sidebar-logo-img"
-            onError={(e) => {
-              e.target.style.display = "none";
-            }}
+            onError={(e) => { e.target.style.display = "none"; }}
           />
         </div>
-
-        {/* Toggle button on the right side of RS logo */}
         <button
           type="button"
           className="sidebar-toggle-btn"
@@ -90,20 +60,16 @@ export function Sidebar({
           title={isSidebarCollapsed ? "Open sidebar" : "Close sidebar"}
           aria-label={isSidebarCollapsed ? "Open sidebar" : "Close sidebar"}
         >
-          <i
-            className={`bi ${isSidebarCollapsed ? "bi-text-indent-left" : "bi-text-indent-right"
-              }`}
-          />
+          <i className={`bi ${isSidebarCollapsed ? "bi-text-indent-left" : "bi-text-indent-right"}`} />
         </button>
       </div>
 
       {/* Nav Menu */}
       <div className="sidebar-nav-container">
-        {!isSidebarCollapsed && (
-          <div className="nav-section-title">Navigation</div>
-        )}
+        {!isSidebarCollapsed && <div className="nav-section-title">Navigation</div>}
         <ul className="sidebar-nav-list">
-          {/* 0. EXECUTIVE DASHBOARD */}
+
+          {/* 1. DASHBOARD */}
           <li>
             <button
               type="button"
@@ -118,66 +84,7 @@ export function Sidebar({
             </button>
           </li>
 
-          {/* 1. UPCOMING TRIPS / DEPARTURES */}
-          <li style={{ marginTop: "4px" }}>
-            <button
-              type="button"
-              className={`sidebar-item-btn ${isTripsActive ? "active-primary" : ""}`}
-              onClick={handleTripsClick}
-              aria-expanded={isTripsOpen}
-              title="Upcoming Trips & Departures"
-            >
-              <div className="sidebar-item-left">
-                <i className="bi bi-calendar2-week sidebar-icon" />
-                {!isSidebarCollapsed && <span>Upcoming Trips</span>}
-              </div>
-              {!isSidebarCollapsed && (
-                <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                  <i
-                    className={`bi bi-chevron-down sidebar-chevron ${isTripsOpen ? "rotate-chevron" : ""
-                      }`}
-                    style={{
-                      transform: isTripsOpen ? "rotate(180deg)" : "rotate(0deg)",
-                    }}
-                  />
-                </div>
-              )}
-            </button>
-
-            {/* Submenu: All Departures & Schedule New Trip */}
-            {!isSidebarCollapsed && isTripsOpen && (
-              <ul className="sidebar-submenu">
-                <li>
-                  <button
-                    type="button"
-                    className={`submenu-item-btn ${currentView === "all-trips" ? "active-subitem" : ""
-                      }`}
-                    onClick={() => setCurrentView("all-trips")}
-                  >
-                    {currentView === "all-trips" && (
-                      <span className="active-dot-indicator" />
-                    )}
-                    <span>All Departures</span>
-                  </button>
-                </li>
-                <li>
-                  <button
-                    type="button"
-                    className={`submenu-item-btn ${currentView === "add-trip" ? "active-subitem" : ""
-                      }`}
-                    onClick={() => setCurrentView("add-trip")}
-                  >
-                    {currentView === "add-trip" && (
-                      <span className="active-dot-indicator" />
-                    )}
-                    <span>Schedule Trip</span>
-                  </button>
-                </li>
-              </ul>
-            )}
-          </li>
-
-          {/* 2. TOUR PACKAGES (CATALOG PRODUCT) */}
+          {/* 2. TOUR PACKAGES */}
           <li style={{ marginTop: "4px" }}>
             <button
               type="button"
@@ -188,113 +95,136 @@ export function Sidebar({
             >
               <div className="sidebar-item-left">
                 <i className="bi bi-map sidebar-icon" />
-                {!isSidebarCollapsed && <span>Packages</span>}
+                {!isSidebarCollapsed && <span>Tour Packages</span>}
               </div>
               {!isSidebarCollapsed && (
                 <i
-                  className={`bi bi-chevron-down sidebar-chevron ${isPackagesOpen ? "rotate-chevron" : ""
-                    }`}
-                  style={{
-                    transform: isPackagesOpen ? "rotate(180deg)" : "rotate(0deg)",
-                  }}
+                  className="bi bi-chevron-down sidebar-chevron"
+                  style={{ transform: isPackagesOpen ? "rotate(180deg)" : "rotate(0deg)" }}
                 />
               )}
             </button>
-
-            {/* Submenu: All Packages & Add Package */}
             {!isSidebarCollapsed && isPackagesOpen && (
               <ul className="sidebar-submenu">
                 <li>
                   <button
                     type="button"
-                    className={`submenu-item-btn ${currentView === "all-packages" ? "active-subitem" : ""
-                      }`}
+                    className={`submenu-item-btn ${currentView === "all-packages" ? "active-subitem" : ""}`}
                     onClick={() => setCurrentView("all-packages")}
                   >
-                    {currentView === "all-packages" && (
-                      <span className="active-dot-indicator" />
-                    )}
+                    {currentView === "all-packages" && <span className="active-dot-indicator" />}
                     <span>All Packages</span>
                   </button>
                 </li>
                 <li>
                   <button
                     type="button"
-                    className={`submenu-item-btn ${currentView === "add-package" ? "active-subitem" : ""
-                      }`}
+                    className={`submenu-item-btn ${currentView === "add-package" ? "active-subitem" : ""}`}
                     onClick={() => setCurrentView("add-package")}
                   >
-                    {currentView === "add-package" && (
-                      <span className="active-dot-indicator" />
-                    )}
-                    <span>Add Package</span>
+                    {currentView === "add-package" && <span className="active-dot-indicator" />}
+                    <span>Add New Package</span>
                   </button>
                 </li>
               </ul>
             )}
           </li>
 
-          {/* 3. BOOKINGS (RESERVATIONS & GUESTS) */}
+          {/* 3. PACKAGE BOOKINGS */}
           <li style={{ marginTop: "4px" }}>
             <button
               type="button"
               className={`sidebar-item-btn ${isBookingsActive ? "active-primary" : ""}`}
               onClick={handleBookingsClick}
               aria-expanded={isBookingsOpen}
-              title="Bookings & Reservations"
+              title="Package Bookings & Departures"
             >
               <div className="sidebar-item-left">
                 <i className="bi bi-ticket-perforated sidebar-icon" />
-                {!isSidebarCollapsed && <span>Bookings</span>}
+                {!isSidebarCollapsed && <span>Bookings & Trips</span>}
               </div>
               {!isSidebarCollapsed && (
                 <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                  <span className="sidebar-item-badge">New</span>
                   <i
-                    className={`bi bi-chevron-down sidebar-chevron ${isBookingsOpen ? "rotate-chevron" : ""
-                      }`}
-                    style={{
-                      transform: isBookingsOpen ? "rotate(180deg)" : "rotate(0deg)",
-                    }}
+                    className="bi bi-chevron-down sidebar-chevron"
+                    style={{ transform: isBookingsOpen ? "rotate(180deg)" : "rotate(0deg)" }}
                   />
                 </div>
               )}
             </button>
-
-            {/* Submenu: All Bookings & New Booking */}
             {!isSidebarCollapsed && isBookingsOpen && (
               <ul className="sidebar-submenu">
                 <li>
                   <button
                     type="button"
-                    className={`submenu-item-btn ${currentView === "all-bookings" ? "active-subitem" : ""
-                      }`}
+                    className={`submenu-item-btn ${currentView === "all-bookings" ? "active-subitem" : ""}`}
                     onClick={() => setCurrentView("all-bookings")}
                   >
-                    {currentView === "all-bookings" && (
-                      <span className="active-dot-indicator" />
-                    )}
+                    {currentView === "all-bookings" && <span className="active-dot-indicator" />}
                     <span>All Bookings</span>
                   </button>
                 </li>
                 <li>
                   <button
                     type="button"
-                    className={`submenu-item-btn ${currentView === "add-booking" ? "active-subitem" : ""
-                      }`}
+                    className={`submenu-item-btn ${currentView === "add-booking" ? "active-subitem" : ""}`}
                     onClick={() => setCurrentView("add-booking")}
                   >
-                    {currentView === "add-booking" && (
-                      <span className="active-dot-indicator" />
-                    )}
-                    <span>New Booking</span>
+                    {currentView === "add-booking" && <span className="active-dot-indicator" />}
+                    <span>Schedule Booking Trip</span>
                   </button>
                 </li>
               </ul>
             )}
           </li>
 
-          {/* 4. COUPONS & OFFERS */}
+          {/* 4. BLOG POSTS */}
+          <li style={{ marginTop: "4px" }}>
+            <button
+              type="button"
+              className={`sidebar-item-btn ${isBlogsActive ? "active-primary" : ""}`}
+              onClick={handleBlogsClick}
+              aria-expanded={isBlogsOpen}
+              title="Blog Posts"
+            >
+              <div className="sidebar-item-left">
+                <i className="bi bi-journal-text sidebar-icon" />
+                {!isSidebarCollapsed && <span>Blog Posts</span>}
+              </div>
+              {!isSidebarCollapsed && (
+                <i
+                  className="bi bi-chevron-down sidebar-chevron"
+                  style={{ transform: isBlogsOpen ? "rotate(180deg)" : "rotate(0deg)" }}
+                />
+              )}
+            </button>
+            {!isSidebarCollapsed && isBlogsOpen && (
+              <ul className="sidebar-submenu">
+                <li>
+                  <button
+                    type="button"
+                    className={`submenu-item-btn ${currentView === "all-blogs" ? "active-subitem" : ""}`}
+                    onClick={() => setCurrentView("all-blogs")}
+                  >
+                    {currentView === "all-blogs" && <span className="active-dot-indicator" />}
+                    <span>All Blog Posts</span>
+                  </button>
+                </li>
+                <li>
+                  <button
+                    type="button"
+                    className={`submenu-item-btn ${currentView === "add-blog" ? "active-subitem" : ""}`}
+                    onClick={() => setCurrentView("add-blog")}
+                  >
+                    {currentView === "add-blog" && <span className="active-dot-indicator" />}
+                    <span>Write New Blog Post</span>
+                  </button>
+                </li>
+              </ul>
+            )}
+          </li>
+
+          {/* 5. COUPONS & OFFERS */}
           <li style={{ marginTop: "4px" }}>
             <button
               type="button"
@@ -309,49 +239,38 @@ export function Sidebar({
               </div>
               {!isSidebarCollapsed && (
                 <i
-                  className={`bi bi-chevron-down sidebar-chevron ${isCouponsOpen ? "rotate-chevron" : ""
-                    }`}
-                  style={{
-                    transform: isCouponsOpen ? "rotate(180deg)" : "rotate(0deg)",
-                  }}
+                  className="bi bi-chevron-down sidebar-chevron"
+                  style={{ transform: isCouponsOpen ? "rotate(180deg)" : "rotate(0deg)" }}
                 />
               )}
             </button>
-
-            {/* Submenu: All Coupons & Create Coupon */}
             {!isSidebarCollapsed && isCouponsOpen && (
               <ul className="sidebar-submenu">
                 <li>
                   <button
                     type="button"
-                    className={`submenu-item-btn ${currentView === "all-coupons" ? "active-subitem" : ""
-                      }`}
+                    className={`submenu-item-btn ${currentView === "all-coupons" ? "active-subitem" : ""}`}
                     onClick={() => setCurrentView("all-coupons")}
                   >
-                    {currentView === "all-coupons" && (
-                      <span className="active-dot-indicator" />
-                    )}
+                    {currentView === "all-coupons" && <span className="active-dot-indicator" />}
                     <span>All Coupons</span>
                   </button>
                 </li>
                 <li>
                   <button
                     type="button"
-                    className={`submenu-item-btn ${currentView === "add-coupon" ? "active-subitem" : ""
-                      }`}
+                    className={`submenu-item-btn ${currentView === "add-coupon" ? "active-subitem" : ""}`}
                     onClick={() => setCurrentView("add-coupon")}
                   >
-                    {currentView === "add-coupon" && (
-                      <span className="active-dot-indicator" />
-                    )}
-                    <span>Create Coupon</span>
+                    {currentView === "add-coupon" && <span className="active-dot-indicator" />}
+                    <span>Create Coupon Page</span>
                   </button>
                 </li>
               </ul>
             )}
           </li>
 
-          {/* 5. REGISTERED USERS & LAST LOGINS */}
+          {/* 6. REGISTERED USERS */}
           <li style={{ marginTop: "4px" }}>
             <button
               type="button"
@@ -363,16 +282,13 @@ export function Sidebar({
                 <i className="bi bi-people-fill sidebar-icon" />
                 {!isSidebarCollapsed && <span>Registered Users</span>}
               </div>
-              {/* <i className="bi bi-chevron-down sidebar-chevron "
-                style={{
-                  transform: isBookingsOpen ? "rotate(180deg)" : "rotate(0deg)",
-                }} /> */}
             </button>
           </li>
+
         </ul>
       </div>
 
-      {/* Bottom Brand Wave Graphic and Copyright (visible when not collapsed) */}
+      {/* Footer */}
       {!isSidebarCollapsed && (
         <div className="sidebar-footer-wrapper">
           <div className="sidebar-deco-graphic">

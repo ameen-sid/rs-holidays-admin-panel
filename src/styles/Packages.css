@@ -812,7 +812,7 @@
 }
 
 .btn-save-package {
-  background: #e11d48;
+  background: linear-gradient(135deg, #E30613 0%, #2b1055 100%);
   color: #ffffff;
   border: none;
   padding: 0.65rem 1.75rem;
@@ -823,14 +823,14 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  box-shadow: 0 4px 12px rgba(225, 29, 72, 0.25);
-  transition: all 0.15s;
+  box-shadow: 0 4px 14px rgba(227, 6, 19, 0.28);
+  transition: all 0.18s ease;
 }
 
 .btn-save-package:hover {
-  background: #be123c;
+  background: linear-gradient(135deg, #c0000f 0%, #1e1b4b 100%);
   transform: translateY(-1px);
-  box-shadow: 0 6px 16px rgba(225, 29, 72, 0.35);
+  box-shadow: 0 6px 20px rgba(227, 6, 19, 0.38);
 }
 
 /* All Packages List View */
@@ -937,4 +937,89 @@
     transform: translateY(0);
     opacity: 1;
   }
+}
+/* ── RS Brand Button Helpers ── */
+.btn-add-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: #fff;
+  color: #E30613;
+  border: 1.5px solid #E30613;
+  padding: 5px 12px;
+  border-radius: 7px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s, transform 0.12s;
+  white-space: nowrap;
+}
+
+.btn-add-item:hover {
+  background: #E30613;
+  color: #fff;
+  transform: translateY(-1px);
+}
+
+.btn-remove-item {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  background: #fff;
+  color: #E30613;
+  border: 1.5px solid #E30613;
+  border-radius: 7px;
+  font-size: 0.75rem;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.15s, color 0.15s;
+}
+
+.btn-remove-item:hover {
+  background: #E30613;
+  color: #fff;
+}
+
+.btn-rs-gradient {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: linear-gradient(135deg, #E30613 0%, #2b1055 100%);
+  color: #fff;
+  border: none;
+  padding: 0.6rem 1.4rem;
+  border-radius: 9px;
+  font-size: 0.875rem;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(227, 6, 19, 0.26);
+  transition: all 0.18s ease;
+}
+
+.btn-rs-gradient:hover {
+  background: linear-gradient(135deg, #c0000f 0%, #1e1b4b 100%);
+  transform: translateY(-1px);
+  box-shadow: 0 6px 20px rgba(227, 6, 19, 0.36);
+}
+
+.btn-rs-outline {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  background: #fff;
+  color: #E30613;
+  border: 1.5px solid #E30613;
+  padding: 0.5rem 1.1rem;
+  border-radius: 8px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.btn-rs-outline:hover {
+  background: #E30613;
+  color: #fff;
 }

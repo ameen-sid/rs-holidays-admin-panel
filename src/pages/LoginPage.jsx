@@ -1,14 +1,23 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
+import { authApi } from "../services/api";
 import "../styles/LoginPage.css";
 
 export function LoginPage() {
     const navigate = useNavigate();
 
+    // If already authenticated as admin, redirect directly to dashboard
+    useEffect(() => {
+        if (authApi.isAuthenticated()) {
+            navigate("/admin", { replace: true });
+        }
+    }, [navigate]);
+
+    // No pre-filled credentials
     const [formData, setFormData] = useState({
-        email: "admin@rsholidays.com",
-        password: "admin",
-        rememberMe: true,
+        email: "",
+        password: "",
+        rememberMe: false,
     });
 
     const [errors, setErrors] = useState({});
@@ -22,13 +31,11 @@ export function LoginPage() {
         if (!formData.email.trim()) {
             newErrors.email = "Email address is required";
         } else if (!emailRegex.test(formData.email.trim())) {
-            newErrors.email = "Please enter a valid email address (e.g. name@example.com)";
+            newErrors.email = "Please enter a valid email address";
         }
 
         if (!formData.password) {
             newErrors.password = "Password is required";
-        } else if (formData.password.length < 4) {
-            newErrors.password = "Password must be at least 4 characters long";
         }
 
         setErrors(newErrors);
@@ -50,7 +57,7 @@ export function LoginPage() {
         }
     };
 
-    const handleSubmit = (e) => {
+    const handleSubmit = async (e) => {
         e.preventDefault();
         if (!validate()) {
             return;
@@ -58,20 +65,23 @@ export function LoginPage() {
 
         setIsLoading(true);
 
-        // Simulate authentication delay for smooth UX
-        setTimeout(() => {
-            setIsLoading(false);
-            navigate("/admin");
-        }, 600);
-    };
+        try {
+            const res = await authApi.adminLogin({
+                email: formData.email.trim(),
+                password: formData.password,
+            });
 
-    const handleQuickFill = () => {
-        setFormData({
-            email: "admin@rsholidays.com",
-            password: "admin",
-            rememberMe: true,
-        });
-        setErrors({});
+            const userRole = (res.user?.role || "").toUpperCase();
+            if (res.user && (userRole === "ADMIN" || userRole === "AGENT")) {
+                navigate("/admin", { replace: true });
+            } else {
+                setErrors({ email: "Access restricted: This account does not have Administrator privileges." });
+            }
+        } catch (err) {
+            setErrors({ email: err.message || "Invalid admin credentials." });
+        } finally {
+            setIsLoading(false);
+        }
     };
 
     return (
@@ -84,63 +94,10 @@ export function LoginPage() {
                         alt="RS Holidays Travel"
                         className="login-banner-bg-img"
                         onError={(e) => {
-                            // Fallback background image if local image has issues
                             e.target.src =
                                 "https://images.unsplash.com/photo-1469854523086-cc02fe5d8800?auto=format&fit=crop&w=1000&q=80";
                         }}
                     />
-                    {/* <div className="login-banner-overlay" />
-
-          <div className="login-banner-content">
-            <div className="banner-logo-box">
-              <img
-                src="/images/RS-logo.png"
-                alt="RS Holidays"
-                className="banner-logo-img"
-                onError={(e) => {
-                  e.target.style.display = "none";
-                }}
-              />
-              <div>
-                <strong style={{ color: "#0f172a", fontSize: "1.1rem" }}>
-                  RS HOLIDAYS
-                </strong>
-                <div
-                  style={{
-                    fontSize: "0.65rem",
-                    color: "#e11d48",
-                    fontWeight: 700,
-                    letterSpacing: "0.08em",
-                  }}
-                >
-                  ADMIN PORTAL
-                </div>
-              </div>
-            </div>
-
-            <div className="banner-quote">
-              <span className="banner-badge">Holidays Admin Suite</span>
-              <h2 className="banner-headline">
-                Manage Tours, Packages & Itineraries Seamlessly
-              </h2>
-              <p className="banner-subtext">
-                Your centralized dashboard for curating high-altitude treks,
-                overland circuits, cultural expeditions and holiday bookings.
-              </p>
-            </div>
-
-            <div
-              style={{
-                fontSize: "0.78rem",
-                color: "#94a3b8",
-                display: "flex",
-                justifyContent: "space-between",
-              }}
-            >
-              <span>Explore • Plan • Travel • Repeat</span>
-              <span>v2.4</span>
-            </div>
-          </div> */}
                 </div>
 
                 {/* Right Side: Form */}
@@ -193,8 +150,7 @@ export function LoginPage() {
                                     value={formData.password}
                                     onChange={handleChange}
                                     placeholder="Enter your password"
-                                    className={`custom-input ${errors.password ? "input-error" : ""
-                                        }`}
+                                    className={`custom-input ${errors.password ? "input-error" : ""}`}
                                     autoComplete="current-password"
                                 />
                                 <button
@@ -204,8 +160,7 @@ export function LoginPage() {
                                     aria-label="Toggle password visibility"
                                 >
                                     <i
-                                        className={`bi ${showPassword ? "bi-eye-slash" : "bi-eye"
-                                            }`}
+                                        className={`bi ${showPassword ? "bi-eye-slash" : "bi-eye"}`}
                                     />
                                 </button>
                             </div>
@@ -231,7 +186,7 @@ export function LoginPage() {
                                 href="#forgot-password"
                                 onClick={(e) => {
                                     e.preventDefault();
-                                    alert("Password reset instructions have been sent to your administrator email.");
+                                    alert("Please contact the primary system administrator to reset credentials.");
                                 }}
                                 className="forgot-password-link"
                             >
@@ -262,21 +217,6 @@ export function LoginPage() {
                             )}
                         </button>
                     </form>
-
-                    {/* Quick Demo Credentials */}
-                    {/* <div className="demo-credentials-pill">
-                        <div>
-                            <span>Demo login: </span>
-                            <strong style={{ color: "#334155" }}>admin@rsholidays.com</strong>
-                        </div>
-                        <button
-                            type="button"
-                            className="quick-fill-btn"
-                            onClick={handleQuickFill}
-                        >
-                            Auto Fill
-                        </button>
-                    </div> */}
                 </div>
             </div>
         </div>

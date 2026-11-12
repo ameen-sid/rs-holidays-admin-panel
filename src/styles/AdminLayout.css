@@ -55,3 +55,56 @@ body {
     margin-left: 0;
   }
 }
+
+/* =====================================================
+   ADMIN PANEL RESPONSIVE & ULTRA-WIDE (1800px+) SCALING
+   Gracefully adapts all admin views across all screen sizes
+===================================================== */
+
+@media (min-width: 1600px) {
+  .admin-content-area {
+    padding: 2rem 2.5rem 3.5rem 2.5rem;
+  }
+  .packages-page-container,
+  .blogs-page-container,
+  .bookings-page-container,
+  .coupons-page-container,
+  .dashboard-page-container,
+  .users-page-container,
+  .upcoming-trips-container,
+  .departure-detail-container {
+    max-width: 1560px !important;
+  }
+}
+
+@media (min-width: 1800px) {
+  .admin-content-area {
+    padding: 2.25rem 3rem 4rem 3rem;
+  }
+  .packages-page-container,
+  .blogs-page-container,
+  .bookings-page-container,
+  .coupons-page-container,
+  .dashboard-page-container,
+  .users-page-container,
+  .upcoming-trips-container,
+  .departure-detail-container {
+    max-width: 1740px !important;
+  }
+}
+
+/* Mobile & tablet responsive padding */
+@media (max-width: 992px) {
+  .admin-main-container {
+    margin-left: 0;
+  }
+  .admin-content-area {
+    padding: 1.25rem 1rem 2.5rem 1rem;
+  }
+}
+
+@media (max-width: 576px) {
+  .admin-content-area {
+    padding: 0.85rem 0.65rem 2rem 0.65rem;
+  }
+}

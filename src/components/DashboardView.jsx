@@ -1,14 +1,23 @@
-import { useState, useMemo, useEffect } from "react";
-import { initialPackages } from "../data/packagesData";
-import { initialTrips } from "../data/tripsData";
-import { initialBookings, formatINR } from "../data/bookingsData";
+import { useState, useMemo, useEffect, useCallback } from "react";
+import { packagesApi, bookingsApi } from "../services/api";
 import { initialEnquiries, userStats } from "../data/dashboardData";
 import "../styles/Dashboard.css";
 
+export function formatINR(val) {
+  if (!val && val !== 0) return "₹0";
+  return "₹" + Number(val).toLocaleString("en-IN");
+}
+
 export function DashboardView({ setCurrentView, searchQuery = "" }) {
+  // Live API States
+  const [packages, setPackages] = useState([]);
+  const [bookings, setBookings] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  // Inquiries State (Mocked until Inquiry API is created)
   const [enquiries, setEnquiries] = useState(initialEnquiries);
   const [selectedEnquiry, setSelectedEnquiry] = useState(null);
-  const [selectedBooking, setSelectedBooking] = useState(null);
+  const [selectedDeparture, setSelectedDeparture] = useState(null);
 
   // Toast feedback
   const [showToast, setShowToast] = useState(false);
@@ -20,53 +29,90 @@ export function DashboardView({ setCurrentView, searchQuery = "" }) {
     setTimeout(() => setShowToast(false), 3000);
   };
 
+  const loadDashboardData = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [pkgRes, bookRes] = await Promise.all([
+        packagesApi.getAll({ limit: 100 }),
+        bookingsApi.getAll({ limit: 100 }),
+      ]);
+      setPackages(Array.isArray(pkgRes.data) ? pkgRes.data : []);
+      setBookings(Array.isArray(bookRes.data) ? bookRes.data : []);
+    } catch (err) {
+      console.error("Dashboard data load error:", err);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadDashboardData();
+  }, [loadDashboardData]);
+
   // Lock background scroll when modal is open
   useEffect(() => {
-    if (selectedEnquiry || selectedBooking) {
+    if (selectedEnquiry || selectedDeparture) {
       const prevOverflow = document.body.style.overflow;
       document.body.style.overflow = "hidden";
       return () => {
         document.body.style.overflow = prevOverflow;
       };
     }
-  }, [selectedEnquiry, selectedBooking]);
+  }, [selectedEnquiry, selectedDeparture]);
 
-  // KPI Calculations
-  const totalPackages = initialPackages.length;
-  const activeTrips = initialTrips.filter((t) => t.status !== "Cancelled" && t.status !== "Completed").length;
-  const totalBookings = initialBookings.length;
+  // Live KPI Calculations from database
+  const totalPackages = packages.length;
+  const activeTrips = bookings.filter((t) => t.status === "OPEN" || t.status === "FAST_FILLING").length;
+  const totalBookings = bookings.length;
   const newEnquiriesCount = enquiries.filter((e) => e.status === "New").length;
   const totalRegisteredUsers = userStats.totalRegistered;
-  const totalRevenue = initialBookings.reduce((sum, b) => sum + (b.amountPaid || 0), 0);
-  const totalPendingPayments = initialBookings.reduce((sum, b) => sum + (b.amountBalance || 0), 0);
 
-  // Upcoming departures (next 4)
+  // Real revenue calculated from booked seats * tripPrice
+  const totalRevenue = useMemo(() => {
+    return bookings.reduce((sum, b) => {
+      const price = b.tripPrice ?? b.package?.prices ?? 0;
+      const seats = b.bookedSeats ?? 0;
+      return sum + (price * seats);
+    }, 0);
+  }, [bookings]);
+
+  const totalSeatsFleet = useMemo(() => {
+    return bookings.reduce((sum, b) => sum + (b.totalSeats || 0), 0);
+  }, [bookings]);
+
+  const totalBookedSeats = useMemo(() => {
+    return bookings.reduce((sum, b) => sum + (b.bookedSeats || 0), 0);
+  }, [bookings]);
+
+  // Live Upcoming departures (next 4)
   const upcomingDepartures = useMemo(() => {
-    let list = [...initialTrips].filter((t) => t.status !== "Cancelled");
+    let list = [...bookings].filter((t) => t.status !== "CANCELLED" && t.status !== "COMPLETED");
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase();
       list = list.filter((t) =>
-        t.packageName.toLowerCase().includes(q) ||
-        t.tripCode?.toLowerCase().includes(q) ||
-        t.destination?.toLowerCase().includes(q)
+        (t.package?.packageName || "").toLowerCase().includes(q) ||
+        (t.departurePlace || "").toLowerCase().includes(q) ||
+        (t.arrivalPlace || "").toLowerCase().includes(q) ||
+        (t.captianName || "").toLowerCase().includes(q)
       );
     }
     return list.slice(0, 4);
-  }, [searchQuery]);
+  }, [bookings, searchQuery]);
 
-  // Recent bookings (latest 5)
+  // Live Recent departures / bookings (latest 5)
   const recentBookings = useMemo(() => {
-    let list = [...initialBookings];
+    let list = [...bookings];
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase();
       list = list.filter((b) =>
-        b.customerName.toLowerCase().includes(q) ||
-        b.bookingId.toLowerCase().includes(q) ||
-        b.packageName.toLowerCase().includes(q)
+        (b.package?.packageName || "").toLowerCase().includes(q) ||
+        (b.captianName || "").toLowerCase().includes(q) ||
+        (b.vehicleName || "").toLowerCase().includes(q) ||
+        String(b.id).includes(q)
       );
     }
     return list.slice(0, 5);
-  }, [searchQuery]);
+  }, [bookings, searchQuery]);
 
   // Filtered Enquiries
   const displayEnquiries = useMemo(() => {
@@ -91,16 +137,26 @@ export function DashboardView({ setCurrentView, searchQuery = "" }) {
     triggerToast(`Enquiry status updated to ${newStatus}`);
   };
 
+  const formatDateTime = (dateStr) => {
+    if (!dateStr) return "N/A";
+    const d = new Date(dateStr);
+    return d.toLocaleDateString("en-IN", {
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+    });
+  };
+
   return (
     <div className="dashboard-page-container">
       {/* 1. Welcome Header Banner */}
       <div className="dashboard-welcome-banner">
         <div className="welcome-text-col">
           <h1>
-            Welcome back, Admin 👋
+            Welcome back, Admin <i className="bi bi-patch-check-fill text-primary ms-1" style={{ fontSize: "1.2rem" }} />
           </h1>
           <p>
-            Here is the real-time operational overview of RS Holidays packages, departures, reservations, and customer enquiries.
+            Here is the real-time operational overview of RS Holidays packages, scheduled departures, fleet capacity, and reservations.
           </p>
         </div>
 
@@ -110,14 +166,7 @@ export function DashboardView({ setCurrentView, searchQuery = "" }) {
             className="btn-quick-shortcut primary"
             onClick={() => setCurrentView && setCurrentView("add-booking")}
           >
-            <i className="bi bi-ticket-perforated" /> New Booking
-          </button>
-          <button
-            type="button"
-            className="btn-quick-shortcut"
-            onClick={() => setCurrentView && setCurrentView("add-trip")}
-          >
-            <i className="bi bi-calendar-plus" /> Schedule Trip
+            <i className="bi bi-calendar-plus" /> Schedule Departure
           </button>
           <button
             type="button"
@@ -129,6 +178,13 @@ export function DashboardView({ setCurrentView, searchQuery = "" }) {
           <button
             type="button"
             className="btn-quick-shortcut"
+            onClick={() => setCurrentView && setCurrentView("add-blog")}
+          >
+            <i className="bi bi-journal-plus" /> Write Blog
+          </button>
+          <button
+            type="button"
+            className="btn-quick-shortcut"
             onClick={() => setCurrentView && setCurrentView("add-coupon")}
           >
             <i className="bi bi-tag" /> Create Coupon
@@ -136,7 +192,7 @@ export function DashboardView({ setCurrentView, searchQuery = "" }) {
         </div>
       </div>
 
-      {/* 2. Key Metrics Grid (The 7 requested metrics) */}
+      {/* 2. Key Metrics Grid (Live Database Data) */}
       <div className="dashboard-kpi-grid">
         {/* Metric 1: Total Packages */}
         <div
@@ -148,66 +204,72 @@ export function DashboardView({ setCurrentView, searchQuery = "" }) {
             <i className="bi bi-map-fill" />
           </div>
           <div className="kpi-content-box">
-            <span className="kpi-title-label">Total Packages</span>
+            <span className="kpi-title-label">Live Packages</span>
             <span className="kpi-metric-val">{totalPackages}</span>
-            <span className="kpi-meta-badge">Active tour catalog</span>
+            <span className="kpi-meta-badge">In SQL Server Database</span>
           </div>
+       
         </div>
 
         {/* Metric 2: Active / Upcoming Trips */}
         <div
           className="kpi-card"
-          onClick={() => setCurrentView && setCurrentView("all-trips")}
-          title="Click to view Upcoming Trips"
+          onClick={() => setCurrentView && setCurrentView("all-bookings")}
+          title="Click to view Upcoming Departures"
         >
           <div className="kpi-icon-circle" style={{ background: "#ecfdf5", color: "#059669" }}>
             <i className="bi bi-calendar2-week-fill" />
           </div>
           <div className="kpi-content-box">
-            <span className="kpi-title-label">Active / Upcoming Trips</span>
+            <span className="kpi-title-label">Active Departures</span>
             <span className="kpi-metric-val">{activeTrips}</span>
-            <span className="kpi-meta-badge positive">Departures scheduled</span>
+            <span className="kpi-meta-badge positive">Accepting reservations</span>
           </div>
         </div>
 
-        {/* Metric 3: Total Bookings */}
+        {/* Metric 3: Total Bookings / Departures */}
         <div
           className="kpi-card"
           onClick={() => setCurrentView && setCurrentView("all-bookings")}
           title="Click to view Bookings"
         >
           <div className="kpi-icon-circle" style={{ background: "#faf5ff", color: "#7c3aed" }}>
-            <i className="bi bi-ticket-perforated-fill" />
+            <i className="bi bi-bus-front-fill" />
           </div>
           <div className="kpi-content-box">
-            <span className="kpi-title-label">Total Bookings</span>
+            <span className="kpi-title-label">Total Departures</span>
             <span className="kpi-metric-val">{totalBookings}</span>
-            <span className="kpi-meta-badge positive">Passenger reservations</span>
+            <span className="kpi-meta-badge positive">Scheduled fleet trips</span>
           </div>
         </div>
 
-        {/* Metric 4: New Enquiries */}
+        {/* Metric 4: Seat Capacity */}
         <div
           className="kpi-card"
-          title="Customer travel inquiries"
+          title="Total fleet seat occupancy"
         >
           <div className="kpi-icon-circle" style={{ background: "#fffbeb", color: "#d97706" }}>
-            <i className="bi bi-chat-left-dots-fill" />
+            <i className="bi bi-people-fill" />
           </div>
           <div className="kpi-content-box">
-            <span className="kpi-title-label">New Enquiries</span>
-            <span className="kpi-metric-val">{enquiries.length}</span>
-            <span className="kpi-meta-badge alert">{newEnquiriesCount} Pending response</span>
+            <span className="kpi-title-label">Seat Occupancy</span>
+            <span className="kpi-metric-val">
+              {totalBookedSeats} / {totalSeatsFleet}
+            </span>
+            <span className="kpi-meta-badge alert">
+              {totalSeatsFleet > 0 ? Math.round((totalBookedSeats / totalSeatsFleet) * 100) : 0}% Filled
+            </span>
           </div>
         </div>
 
         {/* Metric 5: Registered Users */}
         <div
           className="kpi-card"
+          onClick={() => setCurrentView && setCurrentView("users")}
           title="Customer user accounts"
         >
           <div className="kpi-icon-circle" style={{ background: "#f1f5f9", color: "#334155" }}>
-            <i className="bi bi-people-fill" />
+            <i className="bi bi-person-check-fill" />
           </div>
           <div className="kpi-content-box">
             <span className="kpi-title-label">Registered Users</span>
@@ -220,31 +282,30 @@ export function DashboardView({ setCurrentView, searchQuery = "" }) {
         <div
           className="kpi-card"
           onClick={() => setCurrentView && setCurrentView("all-bookings")}
-          title="Collected revenue"
+          title="Estimated booked revenue"
         >
           <div className="kpi-icon-circle" style={{ background: "#fff1f2", color: "#e11d48" }}>
             <i className="bi bi-currency-rupee" />
           </div>
           <div className="kpi-content-box">
-            <span className="kpi-title-label">Gross Revenue</span>
+            <span className="kpi-title-label">Booked Revenue</span>
             <span className="kpi-metric-val">{formatINR(totalRevenue)}</span>
-            <span className="kpi-meta-badge positive">Collected in account</span>
+            <span className="kpi-meta-badge positive">From scheduled seats</span>
           </div>
         </div>
 
-        {/* Metric 7: Pending Payments */}
+        {/* Metric 7: New Enquiries */}
         <div
           className="kpi-card"
-          onClick={() => setCurrentView && setCurrentView("all-bookings")}
-          title="Pending balances"
+          title="Customer travel inquiries"
         >
           <div className="kpi-icon-circle" style={{ background: "#fef2f2", color: "#dc2626" }}>
-            <i className="bi bi-hourglass-split" />
+            <i className="bi bi-chat-left-dots-fill" />
           </div>
           <div className="kpi-content-box">
-            <span className="kpi-title-label">Pending Payments</span>
-            <span className="kpi-metric-val">{formatINR(totalPendingPayments)}</span>
-            <span className="kpi-meta-badge alert">Awaiting balance collection</span>
+            <span className="kpi-title-label">Inquiries & Leads</span>
+            <span className="kpi-metric-val">{enquiries.length}</span>
+            <span className="kpi-meta-badge alert">{newEnquiriesCount} Pending</span>
           </div>
         </div>
 
@@ -271,223 +332,234 @@ export function DashboardView({ setCurrentView, searchQuery = "" }) {
         <div className="dashboard-panel-card">
           <div className="panel-header-bar">
             <h3>
-              <i className="bi bi-bus-front-fill" /> Upcoming Departures
-            </h3>
-            <button
-              type="button"
-              className="panel-action-link"
-              onClick={() => setCurrentView && setCurrentView("all-trips")}
-            >
-              View All Departures <i className="bi bi-chevron-right" />
-            </button>
-          </div>
-
-          <div className="panel-body-content" style={{ padding: 0 }}>
-            <div className="bookings-table-wrapper">
-              <table className="bookings-table">
-                <thead>
-                  <tr>
-                    <th>Trip / Batch</th>
-                    <th>Departure Date</th>
-                    <th>Seats Ratio</th>
-                    <th>Coordinator</th>
-                    <th>Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {upcomingDepartures.map((trip) => {
-                    const bookedRatio = Math.round((trip.bookedSeats / trip.totalSeats) * 100);
-                    return (
-                      <tr key={trip.id}>
-                        <td>
-                          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                            <img
-                              src={trip.image}
-                              alt={trip.packageName}
-                              style={{ width: "36px", height: "36px", borderRadius: "8px", objectFit: "cover" }}
-                            />
-                            <div>
-                              <strong style={{ color: "#0f172a", fontSize: "0.85rem", display: "block" }}>
-                                {trip.packageName}
-                              </strong>
-                              <span style={{ fontSize: "0.72rem", color: "#64748b" }}>
-                                {trip.batchCode} • {trip.destination}
-                              </span>
-                            </div>
-                          </div>
-                        </td>
-                        <td>
-                          <div style={{ fontSize: "0.825rem", fontWeight: 700, color: "#0f172a" }}>
-                            {trip.departureDate}
-                          </div>
-                          <span style={{ fontSize: "0.72rem", color: "#64748b" }}>
-                            {trip.departureTime}
-                          </span>
-                        </td>
-                        <td>
-                          <div style={{ minWidth: "110px" }}>
-                            <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.75rem", marginBottom: "3px" }}>
-                              <span>{trip.bookedSeats}/{trip.totalSeats} seats</span>
-                              <strong>{bookedRatio}%</strong>
-                            </div>
-                            <div style={{ height: "5px", background: "#e2e8f0", borderRadius: "4px", overflow: "hidden" }}>
-                              <div
-                                style={{
-                                  height: "100%",
-                                  width: `${bookedRatio}%`,
-                                  background: bookedRatio >= 100 ? "#dc2626" : bookedRatio > 75 ? "#f59e0b" : "#10b981",
-                                }}
-                              />
-                            </div>
-                          </div>
-                        </td>
-                        <td>
-                          <span style={{ fontSize: "0.825rem", color: "#334155" }}>
-                            {trip.tripCoordinator?.name || "Pending"}
-                          </span>
-                        </td>
-                        <td>
-                          <span className={`booking-status-badge ${trip.status.toLowerCase().replace(/\s+/g, "-")}`}>
-                            {trip.status}
-                          </span>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-
-        {/* Right: Financial & Operations Overview */}
-        <div className="dashboard-panel-card">
-          <div className="panel-header-bar">
-            <h3>
-              <i className="bi bi-pie-chart-fill" /> Financial Health
-            </h3>
-            <span style={{ fontSize: "0.75rem", color: "#64748b", fontWeight: 600 }}>This Month</span>
-          </div>
-
-          <div className="panel-body-content">
-            <div className="financial-split-row">
-              <div className="fin-split-box collected">
-                <div className="fin-box-label">Collected (84%)</div>
-                <div className="fin-box-amount" style={{ color: "#059669" }}>
-                  {formatINR(totalRevenue)}
-                </div>
-              </div>
-              <div className="fin-split-box pending">
-                <div className="fin-box-label">Balance Due (16%)</div>
-                <div className="fin-box-amount" style={{ color: "#e11d48" }}>
-                  {formatINR(totalPendingPayments)}
-                </div>
-              </div>
-            </div>
-
-            <div className="ratio-progress-bar">
-              <div className="ratio-fill-collected" style={{ width: "84%" }} />
-              <div className="ratio-fill-pending" style={{ width: "16%" }} />
-            </div>
-
-            <div style={{ fontWeight: 700, fontSize: "0.85rem", color: "#0f172a", marginBottom: "8px" }}>
-              Trending Destinations
-            </div>
-            <div className="popular-dest-list">
-              <div className="dest-stat-row">
-                <span>🏔️ Himachal Pradesh (Kasol / Manali)</span>
-                <strong>42% Bookings</strong>
-              </div>
-              <div className="dest-stat-row">
-                <span>🏍️ Ladakh Overland & Pangong</span>
-                <strong>28% Bookings</strong>
-              </div>
-              <div className="dest-stat-row">
-                <span>❄️ Spiti Valley 4x4 Winter</span>
-                <strong>18% Bookings</strong>
-              </div>
-              <div className="dest-stat-row">
-                <span>🛕 Kedarnath & Uttarakhand</span>
-                <strong>12% Bookings</strong>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* 4. Row 2: Recent Bookings & New Enquiries */}
-      <div className="dashboard-activities-row">
-        {/* Left: Recent Bookings */}
-        <div className="dashboard-panel-card">
-          <div className="panel-header-bar">
-            <h3>
-              <i className="bi bi-clock-history" /> Recent Bookings
+              <i className="bi bi-bus-front-fill" /> Upcoming Scheduled Departures
             </h3>
             <button
               type="button"
               className="panel-action-link"
               onClick={() => setCurrentView && setCurrentView("all-bookings")}
             >
-              View All ({totalBookings}) <i className="bi bi-chevron-right" />
+              View All Departures ({bookings.length}) <i className="bi bi-chevron-right" />
             </button>
           </div>
 
           <div className="panel-body-content" style={{ padding: 0 }}>
-            <div className="bookings-table-wrapper">
-              <table className="bookings-table">
-                <thead>
-                  <tr>
-                    <th>Booking ID</th>
-                    <th>Customer</th>
-                    <th>Package</th>
-                    <th>Travel Date</th>
-                    <th>Amount</th>
-                    <th>Payment</th>
-                    <th>Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {recentBookings.map((b) => (
-                    <tr
-                      key={b.id}
-                      style={{ cursor: "pointer" }}
-                      onClick={() => setSelectedBooking(b)}
-                    >
-                      <td>
-                        <span className="booking-id-tag">{b.bookingId}</span>
-                      </td>
-                      <td>
-                        <strong style={{ color: "#0f172a" }}>{b.customer.name}</strong>
-                        <div style={{ fontSize: "0.72rem", color: "#64748b" }}>{b.customer.phone}</div>
-                      </td>
-                      <td>{b.package.name}</td>
-                      <td>{b.travelDate}</td>
-                      <td>
-                        <strong>{formatINR(b.amount)}</strong>
-                      </td>
-                      <td>
-                        <span className={`payment-badge ${b.paymentStatus.toLowerCase()}`}>
-                          {b.paymentStatus}
-                        </span>
-                      </td>
-                      <td>
-                        <span className={`booking-status-badge ${b.status.toLowerCase().replace(/\s+/g, "-")}`}>
-                          {b.status}
-                        </span>
-                      </td>
+            {loading ? (
+              <div className="text-center py-4 text-muted">
+                <span className="spinner-border spinner-border-sm me-2"></span> Loading departures...
+              </div>
+            ) : upcomingDepartures.length === 0 ? (
+              <div className="text-center py-4 text-muted">No scheduled departures yet.</div>
+            ) : (
+              <div className="bookings-table-wrapper">
+                <table className="bookings-table">
+                  <thead>
+                    <tr>
+                      <th>Trip / Package</th>
+                      <th>Departure Date & Place</th>
+                      <th>Seats Ratio</th>
+                      <th>Captain</th>
+                      <th>Status</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody>
+                    {upcomingDepartures.map((trip) => {
+                      const bookedRatio = trip.totalSeats > 0 ? Math.round((trip.bookedSeats / trip.totalSeats) * 100) : 0;
+                      const pkg = trip.package || {};
+
+                      return (
+                        <tr
+                          key={trip.id}
+                          style={{ cursor: "pointer" }}
+                          onClick={() => setSelectedDeparture(trip)}
+                        >
+                          <td>
+                            <div>
+                              <strong style={{ color: "#0f172a", fontSize: "0.85rem", display: "block" }}>
+                                {pkg.packageName || `Package #${trip.packageId}`}
+                              </strong>
+                              <span style={{ fontSize: "0.72rem", color: "#64748b" }}>
+                                Trip #{trip.id} • {pkg.toPlace || trip.arrivalPlace}
+                              </span>
+                            </div>
+                          </td>
+                          <td>
+                            <div style={{ fontSize: "0.825rem", fontWeight: 700, color: "#0f172a" }}>
+                              {formatDateTime(trip.departureTime)}
+                            </div>
+                            <span style={{ fontSize: "0.72rem", color: "#64748b" }}>
+                              {trip.departurePlace}
+                            </span>
+                          </td>
+                          <td>
+                            <div style={{ minWidth: "110px" }}>
+                              <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.75rem", marginBottom: "3px" }}>
+                                <span>{trip.bookedSeats}/{trip.totalSeats} seats</span>
+                                <strong>{bookedRatio}%</strong>
+                              </div>
+                              <div style={{ height: "5px", background: "#e2e8f0", borderRadius: "4px", overflow: "hidden" }}>
+                                <div
+                                  style={{
+                                    height: "100%",
+                                    width: `${bookedRatio}%`,
+                                    background: bookedRatio >= 100 ? "#dc2626" : bookedRatio > 75 ? "#f59e0b" : "#10b981",
+                                  }}
+                                />
+                              </div>
+                            </div>
+                          </td>
+                          <td>
+                            <span style={{ fontSize: "0.825rem", color: "#334155" }}>
+                              {trip.captianName || "Captain Pending"}
+                            </span>
+                            <div style={{ fontSize: "0.7rem", color: "#94a3b8" }}>
+                              {trip.vehicleName}
+                            </div>
+                          </td>
+                          <td>
+                            <span className="badge bg-success" style={{ fontSize: "0.75rem" }}>
+                              {trip.status}
+                            </span>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         </div>
 
-        {/* Right: New Enquiries Feed */}
+        {/* Right: Operational Health */}
         <div className="dashboard-panel-card">
           <div className="panel-header-bar">
             <h3>
-              <i className="bi bi-envelope-exclamation-fill" /> New Enquiries & Leads
+              <i className="bi bi-pie-chart-fill" /> Fleet & Booking Health
+            </h3>
+            <span style={{ fontSize: "0.75rem", color: "#64748b", fontWeight: 600 }}>Real-Time Data</span>
+          </div>
+
+          <div className="panel-body-content">
+            <div className="financial-split-row">
+              <div className="fin-split-box collected">
+                <div className="fin-box-label">Booked Seats</div>
+                <div className="fin-box-amount" style={{ color: "#059669" }}>
+                  {totalBookedSeats}
+                </div>
+              </div>
+              <div className="fin-split-box pending">
+                <div className="fin-box-label">Available Capacity</div>
+                <div className="fin-box-amount" style={{ color: "#2563eb" }}>
+                  {Math.max(0, totalSeatsFleet - totalBookedSeats)}
+                </div>
+              </div>
+            </div>
+
+            <div className="ratio-progress-bar">
+              <div
+                className="ratio-fill-collected"
+                style={{ width: `${totalSeatsFleet > 0 ? (totalBookedSeats / totalSeatsFleet) * 100 : 0}%` }}
+              />
+            </div>
+
+            <div style={{ fontWeight: 700, fontSize: "0.85rem", color: "#0f172a", marginBottom: "8px", marginTop: "1rem" }}>
+              Active Packages in Database
+            </div>
+            <div className="popular-dest-list">
+              {packages.slice(0, 4).map((p) => (
+                <div key={p.id} className="dest-stat-row">
+                  <span>
+                    <i className="bi bi-geo-alt-fill text-danger me-1" />
+                    {p.packageName} ({p.toPlace || p.state})
+                  </span>
+                  <strong>₹{p.prices?.toLocaleString("en-IN")}</strong>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* 4. Row 2: Recent Departures List & Inquiries */}
+      <div className="dashboard-main-row" style={{ marginTop: "1.5rem" }}>
+        {/* Left: Recent Departures */}
+        <div className="dashboard-panel-card">
+          <div className="panel-header-bar">
+            <h3>
+              <i className="bi bi-clock-history" /> Recent Scheduled Trips
+            </h3>
+            <button
+              type="button"
+              className="panel-action-link"
+              onClick={() => setCurrentView && setCurrentView("all-bookings")}
+            >
+              Manage All ({totalBookings}) <i className="bi bi-chevron-right" />
+            </button>
+          </div>
+
+          <div className="panel-body-content" style={{ padding: 0 }}>
+            {recentBookings.length === 0 ? (
+              <div className="text-center py-4 text-muted">No departures created yet.</div>
+            ) : (
+              <div className="bookings-table-wrapper">
+                <table className="bookings-table">
+                  <thead>
+                    <tr>
+                      <th>Trip ID</th>
+                      <th>Package Name</th>
+                      <th>Route</th>
+                      <th>Captain & Vehicle</th>
+                      <th>Price</th>
+                      <th>Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {recentBookings.map((b) => (
+                      <tr
+                        key={b.id}
+                        style={{ cursor: "pointer" }}
+                        onClick={() => setSelectedDeparture(b)}
+                      >
+                        <td>
+                          <span className="booking-id-tag">#{b.id}</span>
+                        </td>
+                        <td>
+                          <strong style={{ color: "#0f172a" }}>
+                            {b.package?.packageName || `Package #${b.packageId}`}
+                          </strong>
+                        </td>
+                        <td>
+                          {b.departurePlace} → {b.arrivalPlace}
+                        </td>
+                        <td>
+                          <div>{b.captianName}</div>
+                          <div style={{ fontSize: "0.72rem", color: "#64748b" }}>
+                            {b.vehicleName} ({b.vehicleNumber})
+                          </div>
+                        </td>
+                        <td>
+                          <strong>₹{(b.tripPrice ?? b.package?.prices ?? 0).toLocaleString("en-IN")}</strong>
+                        </td>
+                        <td>
+                          <span className="badge bg-primary">
+                            {b.status}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Right: New Enquiries Feed (Preserved as Mock until inquiries API is built) */}
+        <div className="dashboard-panel-card">
+          <div className="panel-header-bar">
+            <h3>
+              <i className="bi bi-envelope-exclamation-fill" /> Inquiries & Leads
             </h3>
             <span style={{ fontSize: "0.75rem", background: "#fff1f2", color: "#e11d48", padding: "2px 8px", borderRadius: "12px", fontWeight: 700 }}>
               {newEnquiriesCount} New
@@ -528,29 +600,6 @@ export function DashboardView({ setCurrentView, searchQuery = "" }) {
                   <p className="enquiry-message-snippet">
                     "{enq.message}"
                   </p>
-
-                  <div className="enquiry-actions-row">
-                    <button
-                      type="button"
-                      className="btn-secondary-white btn-xs"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        window.open(`https://wa.me/${enq.phone.replace(/[^0-9]/g, "")}`, "_blank");
-                      }}
-                    >
-                      <i className="bi bi-whatsapp" style={{ color: "#10b981" }} /> WhatsApp
-                    </button>
-                    <button
-                      type="button"
-                      className="btn-primary-red btn-xs"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleUpdateEnquiryStatus(enq.id, "Contacted");
-                      }}
-                    >
-                      Mark Contacted
-                    </button>
-                  </div>
                 </div>
               ))}
             </div>
@@ -558,194 +607,129 @@ export function DashboardView({ setCurrentView, searchQuery = "" }) {
         </div>
       </div>
 
-      {/* =========================================================
-          MODAL: ENQUIRY DETAILS & ACTIONS
-         ========================================================= */}
-      {selectedEnquiry && (
-        <div className="booking-modal-overlay" onClick={() => setSelectedEnquiry(null)}>
-          <div className="booking-modal-box medium" onClick={(e) => e.stopPropagation()}>
-            <div className="booking-modal-header">
-              <div className="modal-header-title-box">
-                <div className="modal-header-icon" style={{ background: "#eff6ff", color: "#2563eb" }}>
-                  <i className="bi bi-person-lines-fill" />
-                </div>
-                <div>
-                  <h3>Customer Enquiry: {selectedEnquiry.customerName}</h3>
-                  <p>Received: {selectedEnquiry.timeAgo} via {selectedEnquiry.source}</p>
-                </div>
+      {/* Selected Departure Detail Modal */}
+      {selectedDeparture && (
+        <div className="modal fade show d-block" tabIndex="-1" style={{ backgroundColor: "rgba(0,0,0,0.5)" }}>
+          <div className="modal-dialog modal-dialog-centered">
+            <div className="modal-content border-0 shadow-lg">
+              <div className="modal-header bg-dark text-white">
+                <h5 className="modal-title fw-bold">
+                  Scheduled Trip #{selectedDeparture.id}
+                </h5>
+                <button
+                  type="button"
+                  className="btn-close btn-close-white"
+                  onClick={() => setSelectedDeparture(null)}
+                ></button>
               </div>
-              <button
-                type="button"
-                className="modal-close-icon-btn"
-                onClick={() => setSelectedEnquiry(null)}
-              >
-                <i className="bi bi-x-lg" />
-              </button>
-            </div>
-
-            <div className="booking-modal-body">
-              <div className="detail-section-card" style={{ marginBottom: "1rem" }}>
-                <div className="detail-section-header">
-                  <h4><i className="bi bi-geo-alt" /> Travel Preference</h4>
-                  <span className={`enquiry-badge ${selectedEnquiry.status.toLowerCase()}`}>
-                    {selectedEnquiry.status}
+              <div className="modal-body p-4">
+                <h6 className="fw-bold text-danger fs-5 mb-2">
+                  {selectedDeparture.package?.packageName || `Package #${selectedDeparture.packageId}`}
+                </h6>
+                <p className="text-muted small mb-3">
+                  {selectedDeparture.departurePlace} → {selectedDeparture.arrivalPlace}
+                </p>
+                <div className="row g-2 mb-3">
+                  <div className="col-6">
+                    <div className="p-2 border rounded bg-light">
+                      <div className="text-muted small">Departure Time:</div>
+                      <div className="fw-bold small">{formatDateTime(selectedDeparture.departureTime)}</div>
+                    </div>
+                  </div>
+                  <div className="col-6">
+                    <div className="p-2 border rounded bg-light">
+                      <div className="text-muted small">Captain & Vehicle:</div>
+                      <div className="fw-bold small">{selectedDeparture.captianName}</div>
+                      <div className="text-secondary small">{selectedDeparture.vehicleName}</div>
+                    </div>
+                  </div>
+                </div>
+                <div className="d-flex justify-content-between align-items-center p-2 bg-light rounded">
+                  <span>Seats: {selectedDeparture.bookedSeats} / {selectedDeparture.totalSeats} booked</span>
+                  <span className="fw-bold text-success">
+                    ₹{(selectedDeparture.tripPrice ?? selectedDeparture.package?.prices ?? 0).toLocaleString("en-IN")}
                   </span>
                 </div>
-                <div className="detail-info-row">
-                  <span className="detail-info-label">Package Interested</span>
-                  <span className="detail-info-val">{selectedEnquiry.packageInterested}</span>
-                </div>
-                <div className="detail-info-row">
-                  <span className="detail-info-label">Destination</span>
-                  <span className="detail-info-val">{selectedEnquiry.destination}</span>
-                </div>
-                <div className="detail-info-row">
-                  <span className="detail-info-label">Travellers</span>
-                  <span className="detail-info-val">{selectedEnquiry.travellersCount} Persons</span>
-                </div>
-                <div className="detail-info-row">
-                  <span className="detail-info-label">Target Travel Month</span>
-                  <span className="detail-info-val">{selectedEnquiry.preferredMonth}</span>
-                </div>
-                <div className="detail-info-row">
-                  <span className="detail-info-label">Budget</span>
-                  <span className="detail-info-val">{selectedEnquiry.budgetRange}</span>
-                </div>
               </div>
-
-              <div className="detail-section-card">
-                <div className="detail-section-header">
-                  <h4><i className="bi bi-chat-left-quote" /> Customer Message</h4>
-                </div>
-                <p style={{ margin: "4px 0 0 0", fontSize: "0.85rem", color: "#334155", lineHeight: 1.5 }}>
-                  {selectedEnquiry.message}
-                </p>
+              <div className="modal-footer">
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => setSelectedDeparture(null)}
+                >
+                  Close
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-danger btn-sm"
+                  onClick={() => {
+                    setSelectedDeparture(null);
+                    setCurrentView && setCurrentView("all-bookings");
+                  }}
+                >
+                  Go to Bookings Management
+                </button>
               </div>
-
-              <div style={{ marginTop: "1rem", display: "flex", gap: "8px", alignItems: "center" }}>
-                <span style={{ fontSize: "0.8rem", fontWeight: 700, color: "#64748b" }}>Change Status:</span>
-                {["New", "Contacted", "Converted", "Closed"].map((st) => (
-                  <button
-                    key={st}
-                    type="button"
-                    className={`btn-secondary-white btn-xs ${selectedEnquiry.status === st ? "active" : ""}`}
-                    onClick={() => handleUpdateEnquiryStatus(selectedEnquiry.id, st)}
-                  >
-                    {st}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="booking-modal-footer">
-              <button
-                type="button"
-                className="btn-secondary-white"
-                onClick={() => setSelectedEnquiry(null)}
-              >
-                Close
-              </button>
-              <button
-                type="button"
-                className="btn-primary-red"
-                onClick={() => {
-                  setSelectedEnquiry(null);
-                  if (setCurrentView) setCurrentView("add-booking");
-                }}
-              >
-                <i className="bi bi-ticket-perforated" /> Convert to Booking
-              </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* =========================================================
-          MODAL: QUICK BOOKING VIEW
-         ========================================================= */}
-      {selectedBooking && (
-        <div className="booking-modal-overlay" onClick={() => setSelectedBooking(null)}>
-          <div className="booking-modal-box medium" onClick={(e) => e.stopPropagation()}>
-            <div className="booking-modal-header">
-              <div className="modal-header-title-box">
-                <div className="modal-header-icon">
-                  <i className="bi bi-ticket-perforated" />
-                </div>
-                <div>
-                  <h3>Booking {selectedBooking.bookingId}</h3>
-                  <p>{selectedBooking.customer.fullName || selectedBooking.customer.name}</p>
+      {/* Selected Enquiry Detail Modal */}
+      {selectedEnquiry && (
+        <div className="modal fade show d-block" tabIndex="-1" style={{ backgroundColor: "rgba(0,0,0,0.5)" }}>
+          <div className="modal-dialog modal-dialog-centered">
+            <div className="modal-content border-0 shadow-lg">
+              <div className="modal-header bg-dark text-white">
+                <h5 className="modal-title fw-bold">Customer Inquiry</h5>
+                <button
+                  type="button"
+                  className="btn-close btn-close-white"
+                  onClick={() => setSelectedEnquiry(null)}
+                ></button>
+              </div>
+              <div className="modal-body p-4">
+                <h6 className="fw-bold text-dark">{selectedEnquiry.customerName}</h6>
+                <div className="text-muted small mb-2">{selectedEnquiry.phone} • {selectedEnquiry.email}</div>
+                <div className="badge bg-danger mb-3">{selectedEnquiry.packageInterested}</div>
+                <div className="p-3 bg-light rounded border text-secondary small">
+                  "{selectedEnquiry.message}"
                 </div>
               </div>
-              <button
-                type="button"
-                className="modal-close-icon-btn"
-                onClick={() => setSelectedBooking(null)}
-              >
-                <i className="bi bi-x-lg" />
-              </button>
-            </div>
-
-            <div className="booking-modal-body">
-              <div className="detail-section-card">
-                <div className="detail-info-row">
-                  <span className="detail-info-label">Package</span>
-                  <span className="detail-info-val">{selectedBooking.package.name}</span>
-                </div>
-                <div className="detail-info-row">
-                  <span className="detail-info-label">Travel Date</span>
-                  <span className="detail-info-val">{selectedBooking.travelDate}</span>
-                </div>
-                <div className="detail-info-row">
-                  <span className="detail-info-label">Travellers</span>
-                  <span className="detail-info-val">{selectedBooking.travellers}</span>
-                </div>
-                <div className="detail-info-row">
-                  <span className="detail-info-label">Total Amount</span>
-                  <span className="detail-info-val">{formatINR(selectedBooking.amount)}</span>
-                </div>
-                <div className="detail-info-row">
-                  <span className="detail-info-label">Amount Paid</span>
-                  <span className="detail-info-val" style={{ color: "#059669" }}>{formatINR(selectedBooking.amountPaid)}</span>
-                </div>
-                <div className="detail-info-row">
-                  <span className="detail-info-label">Payment Status</span>
-                  <span className={`payment-badge ${selectedBooking.paymentStatus.toLowerCase()}`}>{selectedBooking.paymentStatus}</span>
-                </div>
-                <div className="detail-info-row">
-                  <span className="detail-info-label">Trip Coordinator</span>
-                  <span className="detail-info-val">{selectedBooking.tripCoordinator?.name || "Pending"}</span>
-                </div>
+              <div className="modal-footer">
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => setSelectedEnquiry(null)}
+                >
+                  Close
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-success btn-sm"
+                  onClick={() => handleUpdateEnquiryStatus(selectedEnquiry.id, "Contacted")}
+                >
+                  Mark as Contacted
+                </button>
               </div>
-            </div>
-
-            <div className="booking-modal-footer">
-              <button
-                type="button"
-                className="btn-secondary-white"
-                onClick={() => setSelectedBooking(null)}
-              >
-                Close
-              </button>
-              <button
-                type="button"
-                className="btn-primary-red"
-                onClick={() => {
-                  setSelectedBooking(null);
-                  if (setCurrentView) setCurrentView("all-bookings");
-                }}
-              >
-                Go to Bookings Page
-              </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* Floating Action Toast */}
+      {/* Toast Feedback */}
       {showToast && (
-        <div className="floating-toast-alert">
-          <i className="bi bi-check-circle-fill" />
-          <span>{toastMessage}</span>
+        <div className="position-fixed bottom-0 end-0 p-3" style={{ zIndex: 9999 }}>
+          <div className="toast show align-items-center text-white bg-dark border-0 shadow-lg" role="alert">
+            <div className="d-flex">
+              <div className="toast-body">{toastMessage}</div>
+              <button
+                type="button"
+                className="btn-close btn-close-white me-2 m-auto"
+                onClick={() => setShowToast(false)}
+              ></button>
+            </div>
+          </div>
         </div>
       )}
     </div>

@@ -2,30 +2,183 @@ import "./App.css";
 import Template from "./pages/Template";
 import { LoginPage } from "./pages/LoginPage";
 import { DashboardPage } from "./pages/DashboardPage";
-import { UpcomingTripsPage } from "./pages/UpcomingTripsPage";
 import { BookingsPage } from "./pages/BookingsPage";
 import { CouponsPage } from "./pages/CouponsPage";
 import { UsersPage } from "./pages/UsersPage";
+import { authApi } from "./services/api";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
+
+/**
+ * Route protection wrapper:
+ * Ensures only authenticated administrators / agents can access admin pages.
+ * Redirects unauthorized visitors directly to login page.
+ */
+function ProtectedRoute({ children }) {
+  if (!authApi.isAuthenticated()) {
+    return <Navigate to="/" replace />;
+  }
+  return children;
+}
+
+/**
+ * Public route wrapper for login page:
+ * If already logged in as admin, redirects to /admin.
+ */
+function PublicRoute({ children }) {
+  if (authApi.isAuthenticated()) {
+    return <Navigate to="/admin" replace />;
+  }
+  return children;
+}
 
 function App() {
   return (
     <div className="container-fluid g-0">
       <BrowserRouter>
         <Routes>
-          <Route path="/" element={<LoginPage />} />
-          <Route path="/admin" element={<DashboardPage />} />
-          <Route path="/admin/dashboard" element={<DashboardPage />} />
-          <Route path="/admin/trips" element={<UpcomingTripsPage />} />
-          <Route path="/admin/schedule-trip" element={<Template initialView="add-trip" />} />
-          <Route path="/admin/packages" element={<Template initialView="all-packages" />} />
-          <Route path="/admin/add-package" element={<Template initialView="add-package" />} />
-          <Route path="/admin/bookings" element={<BookingsPage />} />
-          <Route path="/admin/create-booking" element={<Template initialView="add-booking" />} />
-          <Route path="/admin/coupons" element={<CouponsPage />} />
-          <Route path="/admin/create-coupon" element={<Template initialView="add-coupon" />} />
-          <Route path="/admin/users" element={<UsersPage />} />
-          <Route path="/admin/user-logins" element={<UsersPage />} />
+          {/* Public Login Route */}
+          <Route
+            path="/"
+            element={
+              <PublicRoute>
+                <LoginPage />
+              </PublicRoute>
+            }
+          />
+
+          {/* Protected Dashboard */}
+          <Route
+            path="/admin"
+            element={
+              <ProtectedRoute>
+                <DashboardPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/admin/dashboard"
+            element={
+              <ProtectedRoute>
+                <DashboardPage />
+              </ProtectedRoute>
+            }
+          />
+
+          {/* Tour Packages (List & Dedicated Add Page) */}
+          <Route
+            path="/admin/packages"
+            element={
+              <ProtectedRoute>
+                <Template initialView="all-packages" />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/admin/add-package"
+            element={
+              <ProtectedRoute>
+                <Template initialView="add-package" />
+              </ProtectedRoute>
+            }
+          />
+
+          {/* Package Bookings & Scheduled Trips (List & Dedicated Add Page) */}
+          <Route
+            path="/admin/bookings"
+            element={
+              <ProtectedRoute>
+                <BookingsPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/admin/add-booking"
+            element={
+              <ProtectedRoute>
+                <Template initialView="add-booking" />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/admin/create-booking"
+            element={
+              <ProtectedRoute>
+                <Template initialView="add-booking" />
+              </ProtectedRoute>
+            }
+          />
+
+          {/* Blog Posts (List & Dedicated Add Page) */}
+          <Route
+            path="/admin/blogs"
+            element={
+              <ProtectedRoute>
+                <Template initialView="all-blogs" />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/admin/add-blog"
+            element={
+              <ProtectedRoute>
+                <Template initialView="add-blog" />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/admin/blogs/new"
+            element={
+              <ProtectedRoute>
+                <Template initialView="add-blog" />
+              </ProtectedRoute>
+            }
+          />
+
+          {/* Coupons & Offers (List & Dedicated Add Page) */}
+          <Route
+            path="/admin/coupons"
+            element={
+              <ProtectedRoute>
+                <CouponsPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/admin/add-coupon"
+            element={
+              <ProtectedRoute>
+                <Template initialView="add-coupon" />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/admin/create-coupon"
+            element={
+              <ProtectedRoute>
+                <Template initialView="add-coupon" />
+              </ProtectedRoute>
+            }
+          />
+
+          {/* Users */}
+          <Route
+            path="/admin/users"
+            element={
+              <ProtectedRoute>
+                <UsersPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/admin/user-logins"
+            element={
+              <ProtectedRoute>
+                <UsersPage />
+              </ProtectedRoute>
+            }
+          />
+
+          {/* Catch-all */}
           <Route path="*" element={<Navigate to="/admin" replace />} />
         </Routes>
       </BrowserRouter>

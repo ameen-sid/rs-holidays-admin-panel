@@ -184,3 +184,21 @@
   background-color: #e2e8f0;
   margin: 6px 0;
 }
+
+@media (min-width: 1800px) {
+  .app-navbar {
+    padding: 0 3rem;
+  }
+  .navbar-search-wrapper {
+    width: 480px;
+  }
+}
+
+@media (max-width: 768px) {
+  .app-navbar {
+    padding: 0 1rem;
+  }
+  .navbar-search-wrapper {
+    width: 200px;
+  }
+}

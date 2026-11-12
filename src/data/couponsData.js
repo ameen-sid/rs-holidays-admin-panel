@@ -149,7 +149,6 @@ export const initialCoupons = [
 ];
 
 export const discountTypes = ["Percentage", "Fixed"];
-
 export const couponStatusOptions = ["All", "Active", "Inactive", "Expired"];
 
 export const formatCurrency = (val) => {

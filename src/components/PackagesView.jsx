@@ -1,126 +1,215 @@
-import { useState, useRef } from "react";
-import {
-  initialPackages,
-  destinationOptions,
-  packageTypeOptions,
-  availableTags,
-} from "../data/packagesData";
+import { useState, useEffect, useCallback } from "react";
+import { packagesApi } from "../services/api";
 import "../styles/Packages.css";
 
+const destinationOptions = [
+  "Jammu & Kashmir",
+  "Himachal Pradesh",
+  "Uttarakhand",
+  "Rajasthan",
+  "Ladakh",
+  "Kerala",
+  "Goa",
+  "Meghalaya",
+  "Sikkim",
+  "Bali, Indonesia",
+  "Dubai, UAE",
+  "Thailand",
+  "Vietnam",
+  "Europe",
+];
+
+const availableTags = [
+  "Adventure",
+  "Family",
+  "Honeymoon",
+  "Trekking",
+  "Snow",
+  "Luxury",
+  "Heritage",
+  "Devine",
+  "Weekend",
+  "Romantic",
+];
+
+function backendToAdminPackage(b) {
+  let itineraryList = [];
+  try {
+    const raw = b.itenaries || b.itenary || "[]";
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) itineraryList = parsed;
+    else if (raw) itineraryList = [{ day: "Day 1", title: `${b.fromPlace} to ${b.toPlace}`, details: raw }];
+  } catch {
+    itineraryList = [{ day: "Day 1", title: `${b.fromPlace} to ${b.toPlace}`, details: b.itenaries || b.itenary || "" }];
+  }
+
+  let inclusionsList = [];
+  try {
+    const parsed = JSON.parse(b.inclusions);
+    if (Array.isArray(parsed)) inclusionsList = parsed;
+    else inclusionsList = b.inclusions ? b.inclusions.split(",").map((s) => s.trim()) : [];
+  } catch {
+    inclusionsList = b.inclusions ? b.inclusions.split(",").map((s) => s.trim()) : [];
+  }
+
+  let exclusionsList = [];
+  try {
+    const parsed = JSON.parse(b.exclusions);
+    if (Array.isArray(parsed)) exclusionsList = parsed;
+    else exclusionsList = b.exclusions ? b.exclusions.split(",").map((s) => s.trim()) : [];
+  } catch {
+    exclusionsList = b.exclusions ? b.exclusions.split(",").map((s) => s.trim()) : [];
+  }
+
+  return {
+    id: b.id,
+    name: b.packageName,
+    fromPlace: b.fromPlace,
+    toPlace: b.toPlace,
+    destination: b.toPlace || b.state || "India",
+    state: b.state || "India",
+    country: b.country || "India",
+    packageType: b.isLuxury ? "Luxury Package" : b.isRomantic ? "Romantic Escape" : b.isDevine ? "Divine Pathway" : b.isHeritage ? "India Heritage" : "Domestic Escape",
+    totalDays: b.totalDays || 5,
+    totalNights: b.totalNights || 4,
+    duration: `${b.totalDays} Days / ${b.totalNights} Nights`,
+    price: b.prices ?? b.price ?? 15000,
+    originalPrice: Math.round((b.prices ?? b.price ?? 15000) * 1.25),
+    shortDescription: b.overview || b.packageDescription || "",
+    description: b.overview || b.packageDescription || "",
+    itinerary: itineraryList.length > 0 ? itineraryList : [{ day: "Day 1", title: "Sightseeing", details: "Local transfers and guided tour" }],
+    inclusions: inclusionsList.length > 0 ? inclusionsList : ["Hotel Stay", "Daily Breakfast", "Sightseeing Cab"],
+    exclusions: exclusionsList.length > 0 ? exclusionsList : ["Airfare", "Personal Expenses"],
+    images: [
+      "https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&w=600&q=80",
+    ],
+    status: b.isActive ? "Active" : "Draft",
+    featured: Boolean(b.isLuxury || b.isLastMinute),
+    isLuxury: Boolean(b.isLuxury),
+    isDomestic: Boolean(b.isDomestic),
+    isDevine: Boolean(b.isDevine),
+    isRomantic: Boolean(b.isRomantic),
+    isHeritage: Boolean(b.isHeritage),
+    isLastMinute: Boolean(b.isLastMinute),
+    activities: b.activities || "",
+    importantDetails: b.importantDetails || "",
+    tags: [b.toPlace, `${b.totalDays} Days`].filter(Boolean),
+    raw: b,
+  };
+}
+
 export function PackagesView({ currentView, setCurrentView, searchQuery }) {
-  const [packagesList, setPackagesList] = useState(initialPackages);
-  const [selectedPresetId, setSelectedPresetId] = useState("");
+  // Real backend packages list - NO DUMMY DATA
+  const [packagesList, setPackagesList] = useState([]);
+  const [loading, setLoading] = useState(true);
   const [showToast, setShowToast] = useState(false);
   const [toastMessage, setToastMessage] = useState("");
-  const [isDragging, setIsDragging] = useState(false);
-  const fileInputRef = useRef(null);
+  const [submitting, setSubmitting] = useState(false);
 
-  // Form State initialized matching screenshot
-  const [formData, setFormData] = useState({
+  // Pagination State
+  const [currentPage, setCurrentPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [totalCount, setTotalCount] = useState(0);
+  const pageSize = 8;
+
+  // Form State
+  const emptyForm = {
     id: "",
-    name: "Kashmir Paradise",
-    destination: "Jammu & Kashmir",
-    packageType: "Family & Honeymoon",
+    name: "",
+    fromPlace: "Delhi",
+    toPlace: "",
+    state: "Himachal Pradesh",
+    country: "India",
+    destination: "Himachal Pradesh",
+    packageType: "Domestic Escapes",
+    totalDays: 5,
+    totalNights: 4,
     duration: "5 Days / 4 Nights",
-    price: 24999,
-    originalPrice: 29999,
-    shortDescription: "Explore the picturesque valleys of Kashmir, Shikara rides on Dal Lake, and snow-capped peaks in Gulmarg.",
-    description: "Immerse yourself in Kashmir's heavenly vistas. Visit Nishat and Shalimar Mughal Gardens, ride the iconic Gulmarg Gondola, and unwind on a traditional wooden houseboat on Dal Lake.",
+    price: 18999,
+    originalPrice: 24999,
+    shortDescription: "",
+    description: "",
+    activities: "Sightseeing, Guided Tour, Photography",
     itinerary: [
-      {
-        day: "Day 1",
-        title: "Srinagar Arrival & Mughal Gardens",
-        details: "Arrive at Srinagar, check into hotel, explore Nishat and Shalimar gardens.",
-      },
-      {
-        day: "Day 2",
-        title: "Excursion to Gulmarg",
-        details: "Scenic drive to Gulmarg, take the world's second-highest cable car (Gondola).",
-      },
-      {
-        day: "Day 3",
-        title: "Pahalgam Valley of Shepherds",
-        details: "Drive to Pahalgam along saffron fields, visit Betaab Valley and Aru meadow.",
-      },
-      {
-        day: "Day 4",
-        title: "Dal Lake Shikara & Houseboat",
-        details: "Shikara ride on Dal Lake, explore floating markets, overnight stay on luxury houseboat.",
-      },
-      {
-        day: "Day 5",
-        title: "Departure",
-        details: "Morning breakfast, transfer to Srinagar airport. Tour concludes.",
-      },
+      { day: "Day 1", title: "Arrival & Check-in", details: "Arrive at destination, check into hotel, evening leisure." },
+      { day: "Day 2", title: "Guided Sightseeing", details: "Explore major highlights and local attractions." },
+      { day: "Day 3", title: "Adventure & Excursion", details: "Day excursion to scenic viewpoint and local markets." },
+      { day: "Day 4", title: "Departure", details: "Check out after breakfast and transfer to departure point." },
     ],
-    inclusions: [
-      "Hotel & Houseboat Stay",
-      "Breakfast & Dinner",
-      "All Local Sightseeing Transfers",
-      "1-Hour Shikara Ride",
-    ],
-    exclusions: [
-      "Airfare / Train tickets",
-      "Personal Expenses & Shopping",
-      "Gulmarg Gondola Tickets",
-      "Pony / Horse rides",
-    ],
-    images: [
-      "https://images.unsplash.com/photo-1595815771614-ade9d652a65d?auto=format&fit=crop&w=600&q=80",
-      "https://images.unsplash.com/photo-1544735716-392fe2489ffa?auto=format&fit=crop&w=600&q=80",
-      "https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&w=600&q=80",
-      "https://images.unsplash.com/photo-1626621341517-bbf3d9990a23?auto=format&fit=crop&w=600&q=80",
-    ],
+    inclusions: ["Hotel Accommodation", "Breakfast & Dinner", "Sightseeing Cab Transfers"],
+    exclusions: ["Airfare / Train Tickets", "Personal Expenses", "Entry Tickets"],
+    images: ["https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&w=600&q=80"],
     status: "Active",
-    featured: true,
-    bestTime: "Mar - Jun",
-    groupSize: "2 - 10",
-    tags: ["Adventure", "Family", "Honeymoon"],
-    altitude: "1,585m - 2,650m",
-    difficulty: "Easy",
-  });
-
-  const [formErrors, setFormErrors] = useState({});
-
-  // Quick Preset from PDF catalog
-  const handlePresetChange = (e) => {
-    const pkgId = e.target.value;
-    setSelectedPresetId(pkgId);
-    if (!pkgId) return;
-
-    const selected = packagesList.find((p) => p.id === pkgId);
-    if (selected) {
-      setFormData({
-        ...selected,
-        itinerary: selected.itinerary ? [...selected.itinerary] : [],
-        inclusions: selected.inclusions ? [...selected.inclusions] : [],
-        exclusions: selected.exclusions ? [...selected.exclusions] : [],
-        images: selected.images ? [...selected.images] : [],
-        tags: selected.tags ? [...selected.tags] : [],
-      });
-      triggerToast(`Loaded "${selected.name}" from PDF Catalogue`);
-    }
+    featured: false,
+    isLuxury: false,
+    isDomestic: true,
+    isDevine: false,
+    isRomantic: false,
+    isHeritage: false,
+    isLastMinute: false,
+    tags: ["Adventure", "Family"],
+    importantDetails: "Carry valid Government Photo ID. Check-in time: 12:00 PM.",
   };
+
+  const [formData, setFormData] = useState(emptyForm);
+  const [formErrors, setFormErrors] = useState({});
 
   const triggerToast = (msg) => {
     setToastMessage(msg);
     setShowToast(true);
-    setTimeout(() => setShowToast(false), 3000);
+    setTimeout(() => setShowToast(false), 3500);
   };
 
+  // Load packages directly from Backend API
+  const loadPackages = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await packagesApi.getAll({
+        page: currentPage,
+        limit: pageSize,
+        search: searchQuery || undefined,
+      });
+
+      if (res.success && Array.isArray(res.data)) {
+        setPackagesList(res.data.map(backendToAdminPackage));
+        if (res.pagination) {
+          setTotalCount(res.pagination.total);
+          setTotalPages(res.pagination.totalPages);
+        } else {
+          setTotalCount(res.data.length);
+          setTotalPages(1);
+        }
+      } else {
+        setPackagesList([]);
+        setTotalCount(0);
+        setTotalPages(1);
+      }
+    } catch (err) {
+      console.error("Backend packages error:", err);
+      setPackagesList([]);
+      setTotalCount(0);
+      setTotalPages(1);
+    } finally {
+      setLoading(false);
+    }
+  }, [currentPage, searchQuery]);
+
+  useEffect(() => {
+    loadPackages();
+  }, [loadPackages]);
+
   const handleInputChange = (e) => {
-    const { name, value } = e.target;
-    setFormData((prev) => ({ ...prev, [name]: value }));
+    const { name, value, type, checked } = e.target;
+    setFormData((prev) => ({
+      ...prev,
+      [name]: type === "checkbox" ? checked : value,
+    }));
     if (formErrors[name]) {
       setFormErrors((prev) => ({ ...prev, [name]: "" }));
     }
   };
 
-  const handleToggleFeatured = () => {
-    setFormData((prev) => ({ ...prev, featured: !prev.featured }));
-  };
-
-  // Day-wise Itinerary methods
+  // Itinerary handlers
   const handleDayChange = (index, field, value) => {
     const updated = [...formData.itinerary];
     updated[index][field] = value;
@@ -128,21 +217,18 @@ export function PackagesView({ currentView, setCurrentView, searchQuery }) {
   };
 
   const handleAddDay = () => {
-    const nextDayNum = formData.itinerary.length;
-    const newDay = {
-      day: `Day ${nextDayNum}`,
-      title: "",
-      details: "",
-    };
+    const nextNum = formData.itinerary.length + 1;
     setFormData((prev) => ({
       ...prev,
-      itinerary: [...prev.itinerary, newDay],
+      itinerary: [...prev.itinerary, { day: `Day ${nextNum}`, title: "", details: "" }],
     }));
   };
 
   const handleRemoveDay = (index) => {
-    const updated = formData.itinerary.filter((_, i) => i !== index);
-    setFormData((prev) => ({ ...prev, itinerary: updated }));
+    setFormData((prev) => ({
+      ...prev,
+      itinerary: prev.itinerary.filter((_, i) => i !== index),
+    }));
   };
 
   // Inclusions handlers
@@ -153,10 +239,7 @@ export function PackagesView({ currentView, setCurrentView, searchQuery }) {
   };
 
   const handleAddInclusion = () => {
-    setFormData((prev) => ({
-      ...prev,
-      inclusions: [...prev.inclusions, ""],
-    }));
+    setFormData((prev) => ({ ...prev, inclusions: [...prev.inclusions, ""] }));
   };
 
   const handleRemoveInclusion = (index) => {
@@ -174,10 +257,7 @@ export function PackagesView({ currentView, setCurrentView, searchQuery }) {
   };
 
   const handleAddExclusion = () => {
-    setFormData((prev) => ({
-      ...prev,
-      exclusions: [...prev.exclusions, ""],
-    }));
+    setFormData((prev) => ({ ...prev, exclusions: [...prev.exclusions, ""] }));
   };
 
   const handleRemoveExclusion = (index) => {
@@ -187,72 +267,7 @@ export function PackagesView({ currentView, setCurrentView, searchQuery }) {
     }));
   };
 
-  // Image handlers
-  const handleRemoveImage = (index) => {
-    setFormData((prev) => ({
-      ...prev,
-      images: prev.images.filter((_, i) => i !== index),
-    }));
-  };
-
-  const handleFilesUpload = (files) => {
-    if (!files || files.length === 0) return;
-    const fileArray = Array.from(files).filter((file) =>
-      file.type.startsWith("image/")
-    );
-
-    if (fileArray.length === 0) {
-      alert("Please select valid image files from your gallery (JPG, PNG, WebP, etc.).");
-      return;
-    }
-
-    let loadedCount = 0;
-    const newImages = [];
-
-    fileArray.forEach((file) => {
-      const reader = new FileReader();
-      reader.onload = (event) => {
-        if (event.target && event.target.result) {
-          newImages.push(event.target.result);
-        }
-        loadedCount++;
-        if (loadedCount === fileArray.length) {
-          setFormData((prev) => ({
-            ...prev,
-            images: [...prev.images, ...newImages],
-          }));
-          triggerToast(`${fileArray.length} image(s) uploaded from gallery!`);
-        }
-      };
-      reader.readAsDataURL(file);
-    });
-  };
-
-  const handleFileInputChange = (e) => {
-    handleFilesUpload(e.target.files);
-    e.target.value = ""; // Reset so same file can be selected again
-  };
-
-  const triggerGalleryPicker = () => {
-    if (fileInputRef.current) {
-      fileInputRef.current.click();
-    }
-  };
-
-  const handleAddImagePrompt = () => {
-    const url = prompt(
-      "Or enter image URL (e.g. Unsplash):",
-      "https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=600&q=80"
-    );
-    if (url && url.trim()) {
-      setFormData((prev) => ({
-        ...prev,
-        images: [...prev.images, url.trim()],
-      }));
-    }
-  };
-
-  // Tag handlers
+  // Tags
   const handleTagToggle = (tag) => {
     setFormData((prev) => {
       const exists = prev.tags.includes(tag);
@@ -263,14 +278,12 @@ export function PackagesView({ currentView, setCurrentView, searchQuery }) {
     });
   };
 
-  // Form Save
-  const handleSavePackage = (e) => {
+  // CRUD: Save Package to Backend
+  const handleSavePackage = async (e) => {
     e.preventDefault();
     const errors = {};
     if (!formData.name.trim()) errors.name = "Package Name is required";
     if (!formData.destination) errors.destination = "Destination is required";
-    if (!formData.packageType) errors.packageType = "Package Type is required";
-    if (!formData.duration) errors.duration = "Duration is required";
     if (!formData.price) errors.price = "Price is required";
 
     if (Object.keys(errors).length > 0) {
@@ -279,62 +292,107 @@ export function PackagesView({ currentView, setCurrentView, searchQuery }) {
       return;
     }
 
-    // Update list
-    const existingIndex = packagesList.findIndex((p) => p.id === formData.id);
-    if (existingIndex >= 0) {
-      const updated = [...packagesList];
-      updated[existingIndex] = { ...formData };
-      setPackagesList(updated);
-      triggerToast(`Package "${formData.name}" updated successfully!`);
-    } else {
-      const newPkg = {
-        ...formData,
-        id: `pkg-${Date.now()}`,
-      };
-      setPackagesList([newPkg, ...packagesList]);
-      triggerToast(`Package "${formData.name}" saved successfully!`);
+    setSubmitting(true);
+
+    const payload = {
+      packageName: formData.name.trim(),
+      state: formData.state || formData.destination || "India",
+      country: formData.country || "India",
+      fromPlace: formData.fromPlace || "Delhi",
+      toPlace: formData.toPlace || formData.destination || "Destination",
+      totalDays: Number(formData.totalDays || 5),
+      totalNights: Number(formData.totalNights || 4),
+      activities: formData.activities || "Sightseeing",
+      ratings: 4.8,
+      prices: Number(formData.price),
+      overview: formData.description || formData.shortDescription || "Tour Package",
+      itenaries: JSON.stringify(formData.itinerary || []),
+      inclusions: JSON.stringify(formData.inclusions || []),
+      exclusions: JSON.stringify(formData.exclusions || []),
+      importantDetails: formData.importantDetails || "Government photo ID required.",
+      isLuxury: Boolean(formData.isLuxury || formData.featured),
+      isDomestic: Boolean(formData.isDomestic),
+      isDevine: Boolean(formData.isDevine),
+      isRomantic: Boolean(formData.isRomantic),
+      isHeritage: Boolean(formData.isHeritage),
+      isLastMinute: Boolean(formData.isLastMinute),
+      isActive: formData.status !== "Draft",
+    };
+
+    try {
+      if (formData.id && typeof formData.id === "number") {
+        await packagesApi.update(formData.id, payload);
+        triggerToast(`Package "${formData.name}" updated successfully in database!`);
+      } else {
+        await packagesApi.create(payload);
+        triggerToast(`Package "${formData.name}" created successfully in backend database!`);
+      }
+      setCurrentView("all-packages");
+      await loadPackages();
+    } catch (err) {
+      alert(err.message || "Failed to save package to backend.");
+    } finally {
+      setSubmitting(false);
     }
   };
 
+  // CRUD: Edit Package
   const handleEditPackage = (pkg) => {
     setFormData({
-      ...pkg,
+      id: pkg.id,
+      name: pkg.name,
+      fromPlace: pkg.raw?.fromPlace || "Delhi",
+      toPlace: pkg.raw?.toPlace || pkg.destination,
+      state: pkg.raw?.state || pkg.destination,
+      country: pkg.raw?.country || "India",
+      destination: pkg.destination,
+      packageType: pkg.packageType,
+      totalDays: pkg.totalDays,
+      totalNights: pkg.totalNights,
+      duration: pkg.duration,
+      price: pkg.price,
+      originalPrice: pkg.originalPrice,
+      shortDescription: pkg.shortDescription,
+      description: pkg.description,
+      activities: pkg.raw?.activities || "",
       itinerary: pkg.itinerary ? [...pkg.itinerary] : [],
       inclusions: pkg.inclusions ? [...pkg.inclusions] : [],
       exclusions: pkg.exclusions ? [...pkg.exclusions] : [],
       images: pkg.images ? [...pkg.images] : [],
       tags: pkg.tags ? [...pkg.tags] : [],
+      status: pkg.status,
+      featured: pkg.featured,
+      isLuxury: pkg.isLuxury,
+      isDomestic: pkg.isDomestic,
+      isDevine: pkg.isDevine,
+      isRomantic: pkg.isRomantic,
+      isHeritage: pkg.isHeritage,
+      isLastMinute: pkg.isLastMinute,
+      importantDetails: pkg.raw?.importantDetails || "",
     });
     setCurrentView("add-package");
   };
 
-  const handleDeletePackage = (id, name) => {
-    if (window.confirm(`Are you sure you want to delete "${name}"?`)) {
-      setPackagesList(packagesList.filter((p) => p.id !== id));
-      triggerToast(`Package deleted.`);
+  // CRUD: Delete Package from Backend
+  const handleDeletePackage = async (id, name) => {
+    if (!window.confirm(`Are you sure you want to permanently delete "${name}" from the database?`)) {
+      return;
+    }
+    try {
+      await packagesApi.delete(id);
+      triggerToast(`Package "${name}" deleted from backend database.`);
+      await loadPackages();
+    } catch (err) {
+      alert(err.message || "Failed to delete package.");
     }
   };
-
-  // Filter packages for All Packages view
-  const filteredPackages = packagesList.filter((pkg) => {
-    if (!searchQuery) return true;
-    const query = searchQuery.toLowerCase();
-    return (
-      pkg.name.toLowerCase().includes(query) ||
-      pkg.destination.toLowerCase().includes(query) ||
-      (pkg.packageType && pkg.packageType.toLowerCase().includes(query))
-    );
-  });
 
   return (
     <div className="packages-page-container">
       {/* Toast Notification */}
       {showToast && (
         <div className="save-toast-notification">
-          <i
-            className="bi bi-check-circle-fill"
-            style={{ color: "#22c55e", fontSize: "1.2rem" }}
-          />
+          <i className="bi bi-check-circle-fill" style={{ color: "#22c55e", fontSize: "1.2rem" }} />
           <span>{toastMessage}</span>
         </div>
       )}
@@ -342,54 +400,22 @@ export function PackagesView({ currentView, setCurrentView, searchQuery }) {
       {/* Render Add Package or All Packages */}
       {currentView === "add-package" ? (
         <>
-
-
-          {/* Quick-fill preset from PDF catalog */}
           <div className="pdf-preset-banner">
-            {/* <div className="pdf-preset-left">
-              <div className="pdf-icon-badge">
-                <i className="bi bi-file-earmark-pdf-fill" />
-              </div>
-              <div>
-                <strong style={{ fontSize: "0.875rem", color: "#0f172a" }}>
-                  Load Itinerary from PDF Catalogue
-                </strong>
-                <div style={{ fontSize: "0.785rem", color: "#64748b" }}>
-                  Select one of the 27 packages from the provided PDF document
-                  to auto-fill all information.
-                </div>
-              </div>
-            </div>
-            <select
-              className="pdf-select-dropdown"
-              value={selectedPresetId}
-              onChange={handlePresetChange}
-            >
-              <option value="">⚡ Select PDF Package to Auto-fill...</option>
-              {packagesList.map((pkg) => (
-                <option key={pkg.id} value={pkg.id}>
-                  {pkg.name} ({pkg.destination}) - {pkg.duration}
-                </option>
-              ))}
-            </select> */}
-            {/* Breadcrumb */}
             <nav className="pkg-breadcrumb" aria-label="breadcrumb">
-              <span
-                style={{ cursor: "pointer" }}
-                onClick={() => setCurrentView("all-packages")}
-              >
+              <span style={{ cursor: "pointer" }} onClick={() => setCurrentView("all-packages")}>
                 Packages
               </span>
               <span>&gt;</span>
-              <span className="active">Add Package</span>
+              <span className="active">{formData.id ? "Edit Package" : "Add Package"}</span>
             </nav>
 
-            {/* Page Header */}
             <div className="pkg-header-row">
               <div>
-                <h1 className="pkg-header-title">Add New Package</h1>
+                <h1 className="pkg-header-title">{formData.id ? "Edit Package" : "Add New Package"}</h1>
                 <p className="pkg-header-subtitle">
-                  Create a new travel package with complete details.
+                  {formData.id
+                    ? `Update tour package #${formData.id} directly in SQL Server database.`
+                    : "Create a new holiday package saved directly to backend API."}
                 </p>
               </div>
               <button
@@ -403,12 +429,10 @@ export function PackagesView({ currentView, setCurrentView, searchQuery }) {
             </div>
           </div>
 
-          {/* Form Content - 2 Column Layout as in Screenshot */}
           <form onSubmit={handleSavePackage}>
             <div className="pkg-form-layout">
-              {/* LEFT COLUMN: Section 1 & Section 2 */}
+              {/* LEFT COLUMN: Main Details */}
               <div className="pkg-left-col">
-                {/* 1. Basic Information */}
                 <div className="pkg-card">
                   <div className="pkg-card-header">
                     <div className="section-number-badge">1</div>
@@ -418,7 +442,6 @@ export function PackagesView({ currentView, setCurrentView, searchQuery }) {
                     </div>
                   </div>
 
-                  {/* Row 1: Package Name & Destination */}
                   <div className="form-row-2col">
                     <div className="field-group no-mb">
                       <label className="field-label" htmlFor="name">
@@ -430,547 +453,333 @@ export function PackagesView({ currentView, setCurrentView, searchQuery }) {
                         name="name"
                         value={formData.name}
                         onChange={handleInputChange}
-                        placeholder="e.g. Kashmir Paradise"
+                        placeholder="e.g. Kashmir Paradise Special"
                         className="pkg-input"
+                        required
                       />
                       {formErrors.name && (
-                        <span
-                          style={{
-                            color: "#ef4444",
-                            fontSize: "0.75rem",
-                            marginTop: "3px",
-                          }}
-                        >
-                          {formErrors.name}
-                        </span>
+                        <span style={{ color: "#ef4444", fontSize: "0.75rem" }}>{formErrors.name}</span>
                       )}
                     </div>
 
                     <div className="field-group no-mb">
                       <label className="field-label" htmlFor="destination">
-                        Destination <span className="required-star">*</span>
+                        Destination City / Region <span className="required-star">*</span>
                       </label>
-                      <div className="field-input-box">
-                        <i className="bi bi-geo-alt input-icon" />
-                        <select
-                          id="destination"
-                          name="destination"
-                          value={formData.destination}
-                          onChange={handleInputChange}
-                          className="pkg-input pkg-select has-icon"
-                        >
-                          <option value="">Select Destination</option>
-                          {destinationOptions.map((dest) => (
-                            <option key={dest} value={dest}>
-                              {dest}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
+                      <input
+                        type="text"
+                        id="destination"
+                        name="destination"
+                        value={formData.destination}
+                        onChange={(e) => {
+                          handleInputChange(e);
+                          setFormData((p) => ({ ...p, toPlace: e.target.value, state: e.target.value }));
+                        }}
+                        placeholder="e.g. Srinagar, Manali, Bali"
+                        className="pkg-input"
+                        required
+                      />
                     </div>
                   </div>
 
-                  {/* Row 2: Package Type & Duration */}
-                  <div className="form-row-2col">
+                  <div className="form-row-2col" style={{ marginTop: "1rem" }}>
                     <div className="field-group no-mb">
-                      <label className="field-label" htmlFor="packageType">
-                        Package Type <span className="required-star">*</span>
+                      <label className="field-label" htmlFor="fromPlace">
+                        Departure City (From Place)
                       </label>
-                      <select
-                        id="packageType"
-                        name="packageType"
-                        value={formData.packageType}
+                      <input
+                        type="text"
+                        id="fromPlace"
+                        name="fromPlace"
+                        value={formData.fromPlace}
                         onChange={handleInputChange}
-                        className="pkg-input pkg-select"
-                      >
-                        <option value="">Select Package Type</option>
-                        {packageTypeOptions.map((type) => (
-                          <option key={type} value={type}>
-                            {type}
-                          </option>
-                        ))}
-                      </select>
+                        placeholder="e.g. Delhi, Mumbai"
+                        className="pkg-input"
+                      />
                     </div>
 
                     <div className="field-group no-mb">
-                      <label className="field-label" htmlFor="duration">
-                        Duration <span className="required-star">*</span>
+                      <label className="field-label" htmlFor="country">
+                        Country
                       </label>
-                      <div className="field-input-box">
-                        <i className="bi bi-calendar3 input-icon" />
-                        <input
-                          type="text"
-                          id="duration"
-                          name="duration"
-                          value={formData.duration}
-                          onChange={handleInputChange}
-                          placeholder="e.g. 5 Days / 4 Nights"
-                          className="pkg-input has-icon"
-                        />
-                      </div>
+                      <input
+                        type="text"
+                        id="country"
+                        name="country"
+                        value={formData.country}
+                        onChange={handleInputChange}
+                        placeholder="e.g. India, Indonesia"
+                        className="pkg-input"
+                      />
                     </div>
                   </div>
 
-                  {/* Row 3: Price & Original Price */}
-                  <div className="form-row-2col">
+                  <div className="form-row-2col" style={{ marginTop: "1rem" }}>
                     <div className="field-group no-mb">
-                      <label className="field-label" htmlFor="price">
-                        Price (INR) <span className="required-star">*</span>
-                      </label>
-                      <div className="field-input-box">
-                        <span className="input-prefix-currency">₹</span>
-                        <input
-                          type="number"
-                          id="price"
-                          name="price"
-                          value={formData.price}
-                          onChange={handleInputChange}
-                          placeholder="e.g. 24999"
-                          className="pkg-input has-currency"
-                        />
-                      </div>
+                      <label className="field-label">Total Days</label>
+                      <input
+                        type="number"
+                        min="1"
+                        name="totalDays"
+                        value={formData.totalDays}
+                        onChange={(e) => {
+                          const d = Number(e.target.value);
+                          setFormData((p) => ({
+                            ...p,
+                            totalDays: d,
+                            duration: `${d} Days / ${p.totalNights} Nights`,
+                          }));
+                        }}
+                        className="pkg-input"
+                      />
                     </div>
 
                     <div className="field-group no-mb">
-                      <label className="field-label" htmlFor="originalPrice">
-                        Original Price (INR)
-                      </label>
-                      <div className="field-input-box">
-                        <span className="input-prefix-currency">₹</span>
-                        <input
-                          type="number"
-                          id="originalPrice"
-                          name="originalPrice"
-                          value={formData.originalPrice || ""}
-                          onChange={handleInputChange}
-                          placeholder="e.g. 29999 (optional)"
-                          className="pkg-input has-currency"
-                        />
-                      </div>
+                      <label className="field-label">Total Nights</label>
+                      <input
+                        type="number"
+                        min="0"
+                        name="totalNights"
+                        value={formData.totalNights}
+                        onChange={(e) => {
+                          const n = Number(e.target.value);
+                          setFormData((p) => ({
+                            ...p,
+                            totalNights: n,
+                            duration: `${p.totalDays} Days / ${n} Nights`,
+                          }));
+                        }}
+                        className="pkg-input"
+                      />
                     </div>
                   </div>
 
-                  {/* Row 4: Short Description */}
-                  <div className="field-group" style={{ marginBottom: 0 }}>
-                    <label className="field-label" htmlFor="shortDescription">
-                      Short Description <span className="required-star">*</span>
-                    </label>
+                  <div className="field-group" style={{ marginTop: "1rem" }}>
+                    <label className="field-label">Overview / Description</label>
                     <textarea
-                      id="shortDescription"
-                      name="shortDescription"
-                      value={formData.shortDescription}
-                      onChange={handleInputChange}
-                      maxLength={300}
-                      placeholder="Enter a brief description of the package..."
-                      className="pkg-textarea"
                       rows={3}
-                    />
-                    <div className="char-count-meta">
-                      {formData.shortDescription ? formData.shortDescription.length : 0}/300
-                    </div>
-                  </div>
-                </div>
-
-                {/* 2. Detailed Information */}
-                <div className="pkg-card">
-                  <div className="pkg-card-header">
-                    <div className="section-number-badge">2</div>
-                    <div>
-                      <h3>Detailed Information</h3>
-                      <p>Add detailed itinerary, inclusions and exclusions.</p>
-                    </div>
-                  </div>
-
-                  {/* Package Description Rich Text Toolbar */}
-                  <div className="field-group">
-                    <label className="field-label" htmlFor="description">
-                      Package Description <span className="required-star">*</span>
-                    </label>
-                    <div className="editor-toolbar">
-                      <button type="button" className="editor-btn">
-                        Paragraph <i className="bi bi-chevron-down" style={{ fontSize: "0.7rem" }} />
-                      </button>
-                      <span style={{ color: "#cbd5e1" }}>|</span>
-                      <button type="button" className="editor-btn bold">
-                        B
-                      </button>
-                      <button type="button" className="editor-btn italic">
-                        I
-                      </button>
-                      <button type="button" className="editor-btn underline">
-                        U
-                      </button>
-                      <span style={{ color: "#cbd5e1" }}>|</span>
-                      <button type="button" className="editor-btn">
-                        <i className="bi bi-list-ul" />
-                      </button>
-                      <button type="button" className="editor-btn">
-                        <i className="bi bi-list-ol" />
-                      </button>
-                      <button type="button" className="editor-btn">
-                        <i className="bi bi-link-45deg" />
-                      </button>
-                    </div>
-                    <textarea
-                      id="description"
                       name="description"
                       value={formData.description}
                       onChange={handleInputChange}
-                      placeholder="Describe the package in detail..."
-                      className="pkg-textarea editor-textarea"
-                      rows={4}
+                      placeholder="Highlight what makes this package special..."
+                      className="pkg-input"
                     />
                   </div>
 
-                  {/* DAY-WISE ITINERARY (Detailed PDF representation) */}
-                  <div className="itinerary-section-box">
-                    <div className="itinerary-header">
-                      <div className="itinerary-title-badge">
-                        <i className="bi bi-signpost-split" style={{ color: "#e11d48" }} />
-                        <span>Day-wise Itinerary (from PDF structure)</span>
+                  <div className="field-group">
+                    <label className="field-label">Key Activities</label>
+                    <input
+                      type="text"
+                      name="activities"
+                      value={formData.activities}
+                      onChange={handleInputChange}
+                      placeholder="e.g. Shikara ride, Gondola cable car, Trekking"
+                      className="pkg-input"
+                    />
+                  </div>
+                </div>
+
+                {/* Itinerary */}
+                <div className="pkg-card">
+                  <div className="pkg-card-header" style={{ justifyContent: "space-between" }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                      <div className="section-number-badge">2</div>
+                      <div>
+                        <h3>Day-wise Itinerary</h3>
+                        <p>Provide day-by-day plan for the trip.</p>
                       </div>
-                      <span style={{ fontSize: "0.75rem", color: "#64748b" }}>
-                        {formData.itinerary.length} Days defined
-                      </span>
                     </div>
-
-                    <div className="day-timeline-list">
-                      {formData.itinerary.map((item, index) => (
-                        <div key={index} className="day-card-item">
-                          <div className="day-tag-pill">{item.day}</div>
-                          <div className="day-content-fields">
-                            <input
-                              type="text"
-                              value={item.title}
-                              onChange={(e) =>
-                                handleDayChange(index, "title", e.target.value)
-                              }
-                              placeholder="Day Title (e.g. Delhi to Kasol Arrival)"
-                              className="day-title-input"
-                            />
-                            <textarea
-                              value={item.details}
-                              onChange={(e) =>
-                                handleDayChange(index, "details", e.target.value)
-                              }
-                              placeholder="Key activities, sightseeing, route details..."
-                              className="day-details-input"
-                              rows={2}
-                            />
-                          </div>
-                          <button
-                            type="button"
-                            className="day-delete-btn"
-                            onClick={() => handleRemoveDay(index)}
-                            title="Delete Day"
-                          >
-                            <i className="bi bi-trash3" />
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-
-                    <button
-                      type="button"
-                      className="add-day-btn"
-                      onClick={handleAddDay}
-                    >
-                      <i className="bi bi-plus-circle" />
-                      <span>Add Day to Itinerary</span>
+                    <button type="button" className="btn-add-item" onClick={handleAddDay}>
+                      + Add Day
                     </button>
                   </div>
 
-                  {/* Inclusions & Exclusions */}
-                  <div className="inclusions-exclusions-grid">
-                    {/* Inclusions */}
-                    <div className="list-box-column">
-                      <div className="list-box-header inc">
-                        <i className="bi bi-check-circle-fill" />
-                        <span>Inclusions</span>
-                      </div>
-                      <div className="inc-exc-items-list">
-                        {formData.inclusions.map((item, index) => (
-                          <div key={index} className="inc-exc-item-row">
-                            <input
-                              type="text"
-                              value={item}
-                              onChange={(e) =>
-                                handleInclusionChange(index, e.target.value)
-                              }
-                              placeholder="e.g. Hotel Stay"
-                              className="inc-exc-input"
-                            />
+                  <div className="itinerary-list">
+                    {formData.itinerary.map((dayItem, idx) => (
+                      <div key={idx} className="itinerary-day-box p-3 border rounded-3 mb-2 bg-light">
+                        <div className="d-flex justify-content-between align-items-center mb-2">
+                          <strong className="text-danger">{dayItem.day}</strong>
+                          {formData.itinerary.length > 1 && (
                             <button
                               type="button"
-                              className="delete-item-btn"
-                              onClick={() => handleRemoveInclusion(index)}
-                              title="Remove inclusion"
+                              className="btn-remove-item"
+                              onClick={() => handleRemoveDay(idx)}
                             >
-                              <i className="bi bi-trash3" />
+                              <i className="bi bi-x-lg" />
                             </button>
-                          </div>
-                        ))}
+                          )}
+                        </div>
+                        <input
+                          type="text"
+                          placeholder="Day Title (e.g. Arrival in Srinagar)"
+                          className="pkg-input mb-2"
+                          value={dayItem.title}
+                          onChange={(e) => handleDayChange(idx, "title", e.target.value)}
+                        />
+                        <textarea
+                          rows={2}
+                          placeholder="Details of the day's plan..."
+                          className="pkg-input"
+                          value={dayItem.details}
+                          onChange={(e) => handleDayChange(idx, "details", e.target.value)}
+                        />
                       </div>
-                      <button
-                        type="button"
-                        className="add-item-action-btn inc-btn"
-                        onClick={handleAddInclusion}
-                      >
-                        <i className="bi bi-plus" style={{ fontSize: "1.2rem" }} />
-                        <span>Add Inclusion</span>
-                      </button>
-                    </div>
-
-                    {/* Exclusions */}
-                    <div className="list-box-column">
-                      <div className="list-box-header exc">
-                        <i className="bi bi-x-circle-fill" />
-                        <span>Exclusions</span>
-                      </div>
-                      <div className="inc-exc-items-list">
-                        {formData.exclusions.map((item, index) => (
-                          <div key={index} className="inc-exc-item-row">
-                            <input
-                              type="text"
-                              value={item}
-                              onChange={(e) =>
-                                handleExclusionChange(index, e.target.value)
-                              }
-                              placeholder="e.g. Airfare"
-                              className="inc-exc-input"
-                            />
-                            <button
-                              type="button"
-                              className="delete-item-btn"
-                              onClick={() => handleRemoveExclusion(index)}
-                              title="Remove exclusion"
-                            >
-                              <i className="bi bi-trash3" />
-                            </button>
-                          </div>
-                        ))}
-                      </div>
-                      <button
-                        type="button"
-                        className="add-item-action-btn exc-btn"
-                        onClick={handleAddExclusion}
-                      >
-                        <i className="bi bi-plus" style={{ fontSize: "1.2rem" }} />
-                        <span>Add Exclusion</span>
-                      </button>
-                    </div>
+                    ))}
                   </div>
                 </div>
               </div>
 
-              {/* RIGHT COLUMN: Section 3 & Section 4 */}
+              {/* RIGHT COLUMN: Pricing & Features */}
               <div className="pkg-right-col">
-                {/* 3. Images & Media */}
                 <div className="pkg-card">
                   <div className="pkg-card-header">
                     <div className="section-number-badge">3</div>
                     <div>
-                      <h3>Images & Media</h3>
-                      <p>Upload images and videos for the package.</p>
+                      <h3>Pricing & Availability</h3>
+                      <p>Set price and category attributes.</p>
                     </div>
                   </div>
 
-                  {/* Hidden Gallery File Input */}
-                  <input
-                    type="file"
-                    ref={fileInputRef}
-                    onChange={handleFileInputChange}
-                    accept="image/*"
-                    multiple
-                    style={{ display: "none" }}
-                  />
+                  <div className="field-group">
+                    <label className="field-label">Package Price (₹) *</label>
+                    <input
+                      type="number"
+                      required
+                      min="0"
+                      name="price"
+                      value={formData.price}
+                      onChange={handleInputChange}
+                      className="pkg-input"
+                    />
+                  </div>
 
-                  {/* Dropzone with Gallery upload and Drag & Drop */}
-                  <div
-                    className={`image-upload-dropzone ${isDragging ? "dragging" : ""}`}
-                    onClick={triggerGalleryPicker}
-                    onDragOver={(e) => {
-                      e.preventDefault();
-                      setIsDragging(true);
-                    }}
-                    onDragLeave={(e) => {
-                      e.preventDefault();
-                      setIsDragging(false);
-                    }}
-                    onDrop={(e) => {
-                      e.preventDefault();
-                      setIsDragging(false);
-                      handleFilesUpload(e.dataTransfer.files);
-                    }}
-                    role="button"
-                    tabIndex={0}
-                    title="Click to open gallery or drop files here"
-                  >
-                    <i className="bi bi-cloud-arrow-up upload-icon-large" />
-                    <div className="upload-title">Upload Images from Gallery</div>
-                    <div className="upload-subtitle">
-                      Drag & drop images here or <strong>click to browse gallery</strong>
-                    </div>
-                    <div className="upload-hint">
-                      Supports: JPG, PNG, WebP, GIF (Max 5MB each)
+                  {/* Feature Checkboxes */}
+                  <div className="field-group">
+                    <label className="field-label">Category Badges</label>
+                    <div className="d-flex flex-column gap-2 p-3 bg-light rounded-3">
+                      <label className="d-flex align-items-center gap-2 small fw-semibold">
+                        <input
+                          type="checkbox"
+                          name="isLuxury"
+                          checked={formData.isLuxury}
+                          onChange={handleInputChange}
+                        />
+                        <span><i className="bi bi-gem text-warning me-1" /> Luxury Package</span>
+                      </label>
+                      <label className="d-flex align-items-center gap-2 small fw-semibold">
+                        <input
+                          type="checkbox"
+                          name="isDomestic"
+                          checked={formData.isDomestic}
+                          onChange={handleInputChange}
+                        />
+                        <span><i className="bi bi-compass text-primary me-1" /> Domestic Escape</span>
+                      </label>
+                      <label className="d-flex align-items-center gap-2 small fw-semibold">
+                        <input
+                          type="checkbox"
+                          name="isDevine"
+                          checked={formData.isDevine}
+                          onChange={handleInputChange}
+                        />
+                        <span><i className="bi bi-flower1 text-info me-1" /> Divine Pathway</span>
+                      </label>
+                      <label className="d-flex align-items-center gap-2 small fw-semibold">
+                        <input
+                          type="checkbox"
+                          name="isRomantic"
+                          checked={formData.isRomantic}
+                          onChange={handleInputChange}
+                        />
+                        <span><i className="bi bi-heart-fill text-danger me-1" /> Romantic Escape</span>
+                      </label>
+                      <label className="d-flex align-items-center gap-2 small fw-semibold">
+                        <input
+                          type="checkbox"
+                          name="isHeritage"
+                          checked={formData.isHeritage}
+                          onChange={handleInputChange}
+                        />
+                        <span><i className="bi bi-bank text-secondary me-1" /> India Heritage</span>
+                      </label>
+                      <label className="d-flex align-items-center gap-2 small fw-semibold text-danger">
+                        <input
+                          type="checkbox"
+                          name="isLastMinute"
+                          checked={formData.isLastMinute}
+                          onChange={handleInputChange}
+                        />
+                        <span><i className="bi bi-lightning-charge-fill text-warning me-1" /> Last Minute Deal</span>
+                      </label>
                     </div>
                   </div>
 
-                  {/* Image thumbnails row */}
-                  <div className="image-previews-row">
-                    {formData.images.map((imgUrl, index) => (
-                      <div key={index} className="image-thumb-card">
-                        <img src={imgUrl} alt={`Package preview ${index + 1}`} />
-                        <button
-                          type="button"
-                          className="thumb-close-btn"
-                          onClick={() => handleRemoveImage(index)}
-                          title="Remove image"
-                        >
-                          ✕
-                        </button>
-                      </div>
-                    ))}
-                    <button
-                      type="button"
-                      className="add-more-thumb-box"
-                      onClick={triggerGalleryPicker}
-                      title="Upload from gallery"
+                  {/* Status Selection */}
+                  <div className="field-group">
+                    <label className="field-label">Publish Status</label>
+                    <select
+                      name="status"
+                      value={formData.status}
+                      onChange={handleInputChange}
+                      className="pkg-input pkg-select"
                     >
-                      <i className="bi bi-plus-lg" />
+                      <option value="Active">Active / Published</option>
+                      <option value="Draft">Draft</option>
+                    </select>
+                  </div>
+                </div>
+
+                {/* Inclusions & Exclusions */}
+                <div className="pkg-card">
+                  <div className="d-flex justify-content-between align-items-center mb-2">
+                    <strong className="small">Inclusions</strong>
+                    <button type="button" className="btn-add-item" onClick={handleAddInclusion}>
+                      + Add
                     </button>
                   </div>
-                </div>
-
-                {/* 4. Settings */}
-                <div className="pkg-card">
-                  <div className="pkg-card-header">
-                    <div className="section-number-badge">4</div>
-                    <div>
-                      <h3>Settings</h3>
-                      <p>Configure additional package settings.</p>
-                    </div>
-                  </div>
-
-                  {/* Row 1: Status & Featured Package */}
-                  <div className="form-row-2col">
-                    <div className="field-group no-mb">
-                      <label className="field-label" htmlFor="status">
-                        Status
-                      </label>
-                      <select
-                        id="status"
-                        name="status"
-                        value={formData.status}
-                        onChange={handleInputChange}
-                        className="pkg-input pkg-select"
+                  {formData.inclusions.map((inc, i) => (
+                    <div key={i} className="d-flex gap-2 mb-1">
+                      <input
+                        type="text"
+                        className="pkg-input"
+                        value={inc}
+                        onChange={(e) => handleInclusionChange(i, e.target.value)}
+                      />
+                      <button
+                        type="button"
+                        className="btn-remove-item"
+                        onClick={() => handleRemoveInclusion(i)}
                       >
-                        <option value="Active">Active</option>
-                        <option value="Draft">Draft</option>
-                        <option value="Archived">Archived</option>
-                      </select>
+                        <i className="bi bi-x-lg" />
+                      </button>
                     </div>
+                  ))}
 
-                    <div className="field-group no-mb">
-                      <label className="field-label">Featured Package</label>
-                      <div className="toggle-switch-wrapper">
-                        <label className="toggle-switch">
-                          <input
-                            type="checkbox"
-                            checked={formData.featured}
-                            onChange={handleToggleFeatured}
-                          />
-                          <span className="toggle-slider" />
-                        </label>
-                        <span className="switch-label-text">
-                          {formData.featured ? "Enabled" : "Disabled"}
-                        </span>
-                      </div>
-                    </div>
+                  <div className="d-flex justify-content-between align-items-center mt-3 mb-2">
+                    <strong className="small">Exclusions</strong>
+                    <button type="button" className="btn-add-item" onClick={handleAddExclusion}>
+                      + Add
+                    </button>
                   </div>
-
-                  {/* Row 2: Best Time to Visit & Group Size */}
-                  <div className="form-row-2col" style={{ marginTop: "1rem" }}>
-                    <div className="field-group no-mb">
-                      <label className="field-label" htmlFor="bestTime">
-                        Best Time to Visit
-                      </label>
-                      <div className="field-input-box">
-                        <i className="bi bi-calendar-event input-icon" />
-                        <input
-                          type="text"
-                          id="bestTime"
-                          name="bestTime"
-                          value={formData.bestTime || ""}
-                          onChange={handleInputChange}
-                          placeholder="e.g. Mar - Jun"
-                          className="pkg-input has-icon"
-                        />
-                      </div>
+                  {formData.exclusions.map((exc, i) => (
+                    <div key={i} className="d-flex gap-2 mb-1">
+                      <input
+                        type="text"
+                        className="pkg-input"
+                        value={exc}
+                        onChange={(e) => handleExclusionChange(i, e.target.value)}
+                      />
+                      <button
+                        type="button"
+                        className="btn-remove-item"
+                        onClick={() => handleRemoveExclusion(i)}
+                      >
+                        <i className="bi bi-x-lg" />
+                      </button>
                     </div>
-
-                    <div className="field-group no-mb">
-                      <label className="field-label" htmlFor="groupSize">
-                        Group Size <span style={{ color: "#94a3b8" }}>(Optional)</span>
-                      </label>
-                      <div className="field-input-box">
-                        <i className="bi bi-people input-icon" />
-                        <input
-                          type="text"
-                          id="groupSize"
-                          name="groupSize"
-                          value={formData.groupSize || ""}
-                          onChange={handleInputChange}
-                          placeholder="e.g. 2 - 10"
-                          className="pkg-input has-icon"
-                        />
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Row 3: Tags */}
-                  <div className="field-group" style={{ marginTop: "1rem", marginBottom: 0 }}>
-                    <label className="field-label">
-                      Tags <span style={{ color: "#94a3b8" }}>(Optional)</span>
-                    </label>
-                    <select
-                      className="pkg-input pkg-select"
-                      onChange={(e) => {
-                        if (e.target.value) {
-                          handleTagToggle(e.target.value);
-                          e.target.value = "";
-                        }
-                      }}
-                      defaultValue=""
-                    >
-                      <option value="" disabled>
-                        Add tags (e.g. Adventure, Family, Honeymoon)
-                      </option>
-                      {availableTags.map((tag) => (
-                        <option key={tag} value={tag}>
-                          {formData.tags.includes(tag) ? `✓ ${tag}` : `+ ${tag}`}
-                        </option>
-                      ))}
-                    </select>
-
-                    {/* Tag badges */}
-                    <div className="tags-chip-container">
-                      {formData.tags.map((tag) => (
-                        <span key={tag} className="tag-badge-chip">
-                          {tag}
-                          <span
-                            className="remove-tag"
-                            onClick={() => handleTagToggle(tag)}
-                          >
-                            ×
-                          </span>
-                        </span>
-                      ))}
-                    </div>
-                  </div>
+                  ))}
                 </div>
 
-                {/* Footer Action Buttons */}
                 <div className="form-actions-footer">
                   <button
                     type="button"
@@ -979,9 +788,9 @@ export function PackagesView({ currentView, setCurrentView, searchQuery }) {
                   >
                     Cancel
                   </button>
-                  <button type="submit" className="btn-save-package">
+                  <button type="submit" disabled={submitting} className="btn-save-package">
                     <i className="bi bi-check2" />
-                    <span>Save Package</span>
+                    <span>{submitting ? "Saving..." : formData.id ? "Update Package" : "Create Package"}</span>
                   </button>
                 </div>
               </div>
@@ -991,31 +800,30 @@ export function PackagesView({ currentView, setCurrentView, searchQuery }) {
       ) : (
         /* ALL PACKAGES VIEW */
         <div className="all-packages-view">
-          {/* Header */}
           <div className="pkg-header-row">
             <div>
               <h1 className="pkg-header-title">Packages Management</h1>
               <p className="pkg-header-subtitle">
-                Explore, manage, and edit all travel itineraries compiled from the catalog.
+                Browse and manage real tour packages directly connected to SQL Server backend API.
               </p>
             </div>
             <button
               type="button"
               className="btn-save-package"
-              onClick={() => setCurrentView("add-package")}
+              onClick={() => {
+                setFormData(emptyForm);
+                setCurrentView("add-package");
+              }}
             >
               <i className="bi bi-plus-lg" />
               <span>Add New Package</span>
             </button>
           </div>
 
-          {/* Table Container */}
           <div className="packages-list-card">
             <div className="packages-list-toolbar">
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <strong style={{ fontSize: "1rem", color: "#0f172a" }}>
-                  All Packages
-                </strong>
+                <strong style={{ fontSize: "1rem", color: "#0f172a" }}>All Live Packages</strong>
                 <span
                   style={{
                     background: "#f1f5f9",
@@ -1026,133 +834,154 @@ export function PackagesView({ currentView, setCurrentView, searchQuery }) {
                     color: "#475569",
                   }}
                 >
-                  {filteredPackages.length} Total
+                  {totalCount} Total
                 </span>
               </div>
+              <button
+                type="button"
+                className="btn btn-sm btn-outline-secondary rounded-pill d-inline-flex align-items-center gap-1"
+                onClick={loadPackages}
+              >
+                <i className="bi bi-arrow-clockwise" /> Refresh
+              </button>
             </div>
 
-            <div className="custom-table-wrapper">
-              <table className="custom-pkg-table">
-                <thead>
-                  <tr>
-                    <th>Package</th>
-                    <th>Destination</th>
-                    <th>Duration</th>
-                    <th>Price</th>
-                    <th>Status</th>
-                    <th>Featured</th>
-                    <th style={{ textAlign: "right" }}>Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredPackages.map((pkg) => (
-                    <tr key={pkg.id}>
-                      <td>
-                        <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-                          <img
-                            src={
-                              pkg.images && pkg.images.length > 0
-                                ? pkg.images[0]
-                                : "https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&w=150&q=80"
-                            }
-                            alt={pkg.name}
-                            style={{
-                              width: 48,
-                              height: 48,
-                              borderRadius: 8,
-                              objectFit: "cover",
-                            }}
-                          />
+            {loading ? (
+              <div className="text-center py-5">
+                <div className="spinner-border text-danger mb-2" role="status" />
+                <p className="text-muted small">Loading packages from backend API...</p>
+              </div>
+            ) : packagesList.length === 0 ? (
+              <div className="text-center py-5">
+                <p className="text-muted fs-5 mb-3">No packages found in the database.</p>
+                <button
+                  type="button"
+                  className="btn-save-package"
+                  onClick={() => {
+                    setFormData(emptyForm);
+                    setCurrentView("add-package");
+                  }}
+                >
+                  Create First Package
+                </button>
+              </div>
+            ) : (
+              <div className="custom-table-wrapper">
+                <table className="custom-pkg-table">
+                  <thead>
+                    <tr>
+                      <th>Package Name</th>
+                      <th>Destination</th>
+                      <th>Duration</th>
+                      <th>Price</th>
+                      <th>Category</th>
+                      <th>Status</th>
+                      <th style={{ textAlign: "right" }}>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {packagesList.map((pkg) => (
+                      <tr key={pkg.id}>
+                        <td>
                           <div>
-                            <strong style={{ display: "block", color: "#0f172a" }}>
-                              {pkg.name}
-                            </strong>
+                            <strong style={{ display: "block", color: "#0f172a" }}>{pkg.name}</strong>
                             <span style={{ fontSize: "0.75rem", color: "#64748b" }}>
-                              {pkg.packageType}
+                              {pkg.fromPlace} → {pkg.toPlace}
                             </span>
                           </div>
-                        </div>
-                      </td>
-                      <td>
-                        <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-                          <i className="bi bi-geo-alt" style={{ color: "#e11d48", fontSize: "0.85rem" }} />
-                          {pkg.destination}
-                        </span>
-                      </td>
-                      <td>{pkg.duration}</td>
-                      <td>
-                        <strong style={{ color: "#0f172a" }}>₹{pkg.price.toLocaleString("en-IN")}</strong>
-                        {pkg.originalPrice && (
-                          <span
-                            style={{
-                              textDecoration: "line-through",
-                              fontSize: "0.75rem",
-                              color: "#94a3b8",
-                              marginLeft: 6,
-                            }}
-                          >
-                            ₹{pkg.originalPrice.toLocaleString("en-IN")}
+                        </td>
+                        <td>
+                          <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                            <i className="bi bi-geo-alt text-danger" />
+                            {pkg.destination}
                           </span>
-                        )}
-                      </td>
-                      <td>
-                        <span
-                          className={`status-badge ${pkg.status === "Active" ? "active" : "draft"
-                            }`}
-                        >
-                          {pkg.status}
-                        </span>
-                      </td>
-                      <td>
-                        {pkg.featured ? (
-                          <span
-                            style={{
-                              color: "#e11d48",
-                              fontWeight: 600,
-                              fontSize: "0.8rem",
-                              display: "inline-flex",
-                              alignItems: "center",
-                              gap: 4,
-                            }}
-                          >
-                            <i className="bi bi-star-fill" /> Yes
+                        </td>
+                        <td>{pkg.duration}</td>
+                        <td>
+                          <strong style={{ color: "#0f172a" }}>₹{pkg.price.toLocaleString("en-IN")}</strong>
+                        </td>
+                        <td>
+                          <span className="badge bg-light text-dark border rounded-pill">
+                            {pkg.packageType}
                           </span>
-                        ) : (
-                          <span style={{ color: "#94a3b8", fontSize: "0.8rem" }}>
-                            No
+                          {pkg.isLastMinute && (
+                            <span className="badge bg-danger text-white rounded-pill ms-1 d-inline-flex align-items-center gap-1">
+                              <i className="bi bi-lightning-charge-fill" style={{ fontSize: "0.7rem" }} /> Last Min
+                            </span>
+                          )}
+                        </td>
+                        <td>
+                          <span className={`status-badge ${pkg.status === "Active" ? "active" : "draft"}`}>
+                            {pkg.status}
                           </span>
-                        )}
-                      </td>
-                      <td style={{ textAlign: "right" }}>
-                        <div
-                          style={{
-                            display: "inline-flex",
-                            alignItems: "center",
-                            gap: 8,
-                          }}
-                        >
-                          <button
-                            type="button"
-                            className="btn btn-sm btn-outline-secondary"
-                            onClick={() => handleEditPackage(pkg)}
-                            title="Edit Package"
-                          >
-                            <i className="bi bi-pencil-square" /> Edit
-                          </button>
-                          <button
-                            type="button"
-                            className="btn btn-sm btn-outline-danger"
-                            onClick={() => handleDeletePackage(pkg.id, pkg.name)}
-                            title="Delete Package"
-                          >
-                            <i className="bi bi-trash3" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+                        </td>
+                        <td style={{ textAlign: "right" }}>
+                          <div style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-outline-secondary"
+                              onClick={() => handleEditPackage(pkg)}
+                              title="Edit Package"
+                            >
+                              <i className="bi bi-pencil-square" /> Edit
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-outline-danger"
+                              onClick={() => handleDeletePackage(pkg.id, pkg.name)}
+                              title="Delete Package"
+                            >
+                              <i className="bi bi-trash3" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {/* Pagination Controls */}
+            <div className="d-flex flex-wrap align-items-center justify-content-between p-3 border-top bg-light">
+              <span className="small text-muted">
+                Showing <strong>{packagesList.length === 0 ? 0 : (currentPage - 1) * pageSize + 1}</strong> to{" "}
+                <strong>{Math.min(currentPage * pageSize, totalCount)}</strong> of <strong>{totalCount}</strong> packages
+              </span>
+
+              <div className="d-flex align-items-center gap-2">
+                <button
+                  type="button"
+                  className="btn btn-sm btn-outline-secondary rounded-pill px-3"
+                  disabled={currentPage <= 1}
+                  onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                >
+                  ← Previous
+                </button>
+
+                {Array.from({ length: totalPages }, (_, i) => i + 1).map((num) => (
+                  <button
+                    key={num}
+                    type="button"
+                    onClick={() => setCurrentPage(num)}
+                    className={`btn btn-sm rounded-circle ${
+                      currentPage === num ? "btn-danger fw-bold text-white" : "btn-white text-dark"
+                    }`}
+                    style={{ width: 32, height: 32 }}
+                  >
+                    {num}
+                  </button>
+                ))}
+
+                <button
+                  type="button"
+                  className="btn btn-sm btn-outline-secondary rounded-pill px-3"
+                  disabled={currentPage >= totalPages}
+                  onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                >
+                  Next →
+                </button>
+              </div>
             </div>
           </div>
         </div>

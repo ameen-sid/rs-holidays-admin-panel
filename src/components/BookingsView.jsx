@@ -1,159 +1,150 @@
-import { useState, useMemo, useRef, useEffect } from "react";
-import {
-  initialBookings,
-  bookingStatusOptions,
-  paymentStatusOptions,
-  formatINR,
-} from "../data/bookingsData";
-import { coordinatorPresets } from "../data/tripsData";
-import { initialPackages } from "../data/packagesData";
+import { useState, useMemo, useEffect, useCallback } from "react";
+import { bookingsApi, packagesApi } from "../services/api";
 import "../styles/Bookings.css";
 
+const statusBadgeClasses = {
+  OPEN: "badge-status-confirmed",
+  FAST_FILLING: "badge-status-payment-pending",
+  FULL: "badge-status-cancelled",
+  COMPLETED: "badge-status-completed",
+  CANCELLED: "badge-status-cancelled",
+};
+
+const statusDisplayLabels = {
+  OPEN: "Open",
+  FAST_FILLING: "Fast Filling",
+  FULL: "Fully Booked",
+  COMPLETED: "Completed",
+  CANCELLED: "Cancelled",
+};
+
 export function BookingsView({ currentView, setCurrentView, searchQuery: globalSearch = "" }) {
-  // Master Bookings state
-  const [bookings, setBookings] = useState(initialBookings);
+  // Master Bookings state from API
+  const [bookings, setBookings] = useState([]);
+  const [packages, setPackages] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
 
   // Filters & Search
   const [localSearch, setLocalSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("All");
-  const [paymentFilter, setPaymentFilter] = useState("All");
-  const [packageFilter, setPackageFilter] = useState("All");
+  const [tripTypeFilter, setTripTypeFilter] = useState("All"); // All, Weekend, LastMinute
+  const [selectedPackageFilter, setSelectedPackageFilter] = useState("All");
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 8;
 
-  // Modals & Active Selections
+  // Active Selections
   const [viewingBooking, setViewingBooking] = useState(null);
-  const [activeModalTab, setActiveModalTab] = useState("overview"); // overview, payment, coordinator, notes, invoice, voucher
-  const [activeMenuId, setActiveMenuId] = useState(null);
-  
-  // Specific action modals
-  const [statusChangeBooking, setStatusChangeBooking] = useState(null);
-  const [selectedNewStatus, setSelectedNewStatus] = useState("Confirmed");
+  const [editingBooking, setEditingBooking] = useState(null);
+  const [deleteModalBooking, setDeleteModalBooking] = useState(null);
 
-  const [paymentModalBooking, setPaymentModalBooking] = useState(null);
-  const [paymentFormData, setPaymentFormData] = useState({
-    amount: "",
-    mode: "UPI (Google Pay)",
-    transactionRef: "",
-    note: "Payment received",
-  });
+  // Form State for Create / Edit
+  const initialFormData = {
+    packageId: "",
+    departureTime: "",
+    departurePlace: "",
+    arrivalTime: "",
+    arrivalPlace: "",
+    captianName: "",
+    vehicleNumber: "",
+    vehicleName: "",
+    totalSeats: 12,
+    bookedSeats: 0,
+    isWeekendTrip: false,
+    isLastMinute: false,
+    status: "OPEN",
+    tripPrice: "",
+  };
 
-  const [coordinatorModalBooking, setCoordinatorModalBooking] = useState(null);
-  const [selectedCoordinator, setSelectedCoordinator] = useState(null);
-
-  const [notesModalBooking, setNotesModalBooking] = useState(null);
-  const [newNoteText, setNewNoteText] = useState("");
-
-  const [invoiceModalBooking, setInvoiceModalBooking] = useState(null);
-  const [voucherModalBooking, setVoucherModalBooking] = useState(null);
-  const [cancelModalBooking, setCancelModalBooking] = useState(null);
-  const [cancelReason, setCancelReason] = useState("Customer requested cancellation");
-
-  // Create New Booking Modal
-  const [showCreateModal, setShowCreateModal] = useState(currentView === "add-booking");
-  const [newBookingData, setNewBookingData] = useState({
-    customerName: "",
-    customerEmail: "",
-    customerPhone: "",
-    city: "New Delhi",
-    packageId: initialPackages[0]?.id || "pkg-3",
-    travelDate: "2026-10-25",
-    travellers: 2,
-    amount: 39998,
-    paymentStatus: "Paid",
-    amountPaid: 39998,
-    paymentMode: "UPI (Google Pay)",
-    coordinatorName: "Rohit Sharma",
-    internalNote: "Created by Admin via phone booking",
-  });
+  const [formData, setFormData] = useState(initialFormData);
+  const [submitting, setSubmitting] = useState(false);
 
   // Toast feedback
   const [toastMessage, setToastMessage] = useState("");
   const [showToast, setShowToast] = useState(false);
 
-  const menuDropdownRef = useRef(null);
-
   const triggerToast = (msg) => {
     setToastMessage(msg);
     setShowToast(true);
-    setTimeout(() => setShowToast(false), 3000);
+    setTimeout(() => setShowToast(false), 3500);
   };
 
-  // Close 3-dots menu on outside click
-  useEffect(() => {
-    const handleOutsideClick = (e) => {
-      if (menuDropdownRef.current && !menuDropdownRef.current.contains(e.target)) {
-        setActiveMenuId(null);
+  // Fetch all packages for dropdown and filters
+  const loadPackages = useCallback(async () => {
+    try {
+      const res = await packagesApi.getAll({ limit: 100 });
+      const pkgList = Array.isArray(res.data) ? res.data : [];
+      setPackages(pkgList);
+      if (pkgList.length > 0 && !formData.packageId) {
+        setFormData((prev) => ({
+          ...prev,
+          packageId: pkgList[0].id,
+          departurePlace: pkgList[0].fromPlace || "New Delhi",
+          arrivalPlace: pkgList[0].toPlace || "Manali",
+          tripPrice: pkgList[0].prices || 15000,
+        }));
       }
-    };
-    document.addEventListener("mousedown", handleOutsideClick);
-    return () => document.removeEventListener("mousedown", handleOutsideClick);
+    } catch (err) {
+      console.error("Failed to fetch packages for booking dropdown:", err);
+    }
   }, []);
 
-  const isModalOrViewCreate = showCreateModal || currentView === "add-booking";
-
-  // Lock background page scroll when any modal is active
-  useEffect(() => {
-    const isAnyModalActive = Boolean(
-      isModalOrViewCreate ||
-      viewingBooking ||
-      statusChangeBooking ||
-      paymentModalBooking ||
-      coordinatorModalBooking ||
-      notesModalBooking ||
-      invoiceModalBooking ||
-      voucherModalBooking ||
-      cancelModalBooking
-    );
-    if (isAnyModalActive) {
-      const prevOverflow = document.body.style.overflow;
-      document.body.style.overflow = "hidden";
-      return () => {
-        document.body.style.overflow = prevOverflow;
-      };
+  // Fetch real bookings from backend API
+  const loadBookings = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await bookingsApi.getAll({ limit: 100 });
+      const bookingList = Array.isArray(res.data) ? res.data : [];
+      setBookings(bookingList);
+    } catch (err) {
+      console.error("Failed to fetch package bookings:", err);
+      setError(err.message || "Failed to load scheduled departures");
+    } finally {
+      setLoading(false);
     }
-  }, [
-    isModalOrViewCreate,
-    viewingBooking,
-    statusChangeBooking,
-    paymentModalBooking,
-    coordinatorModalBooking,
-    notesModalBooking,
-    invoiceModalBooking,
-    voucherModalBooking,
-    cancelModalBooking,
-  ]);
+  }, []);
+
+  useEffect(() => {
+    loadPackages();
+    loadBookings();
+  }, [loadPackages, loadBookings]);
 
   // Combined search term
   const effectiveSearch = (globalSearch || localSearch).trim().toLowerCase();
 
-  // Filtered Bookings
+  // Filtered Bookings in-memory
   const filteredBookings = useMemo(() => {
     return bookings.filter((item) => {
       // Status Filter
-      if (statusFilter !== "All" && item.status.toLowerCase() !== statusFilter.toLowerCase()) {
+      if (statusFilter !== "All" && item.status !== statusFilter) {
         return false;
       }
-      // Payment Filter
-      if (paymentFilter !== "All" && item.paymentStatus.toLowerCase() !== paymentFilter.toLowerCase()) {
-        return false;
-      }
+      // Trip Type Filter
+      if (tripTypeFilter === "Weekend" && !item.isWeekendTrip) return false;
+      if (tripTypeFilter === "LastMinute" && !item.isLastMinute) return false;
+
       // Package Filter
-      if (packageFilter !== "All" && item.package.id !== packageFilter && item.package.name !== packageFilter) {
+      if (selectedPackageFilter !== "All" && String(item.packageId) !== String(selectedPackageFilter)) {
         return false;
       }
+
       // Search term
       if (effectiveSearch) {
-        const idMatch = item.bookingId.toLowerCase().includes(effectiveSearch);
-        const custMatch = (item.customer.name + " " + (item.customer.fullName || "")).toLowerCase().includes(effectiveSearch);
-        const pkgMatch = (item.package.name + " " + item.package.destination).toLowerCase().includes(effectiveSearch);
-        const phoneMatch = item.customer.phone.toLowerCase().includes(effectiveSearch);
-        const emailMatch = item.customer.email.toLowerCase().includes(effectiveSearch);
-        return idMatch || custMatch || pkgMatch || phoneMatch || emailMatch;
+        const idMatch = String(item.id).includes(effectiveSearch);
+        const pkgMatch = (item.package?.packageName || "").toLowerCase().includes(effectiveSearch);
+        const captainMatch = (item.captianName || "").toLowerCase().includes(effectiveSearch);
+        const vehicleMatch =
+          (item.vehicleName || "").toLowerCase().includes(effectiveSearch) ||
+          (item.vehicleNumber || "").toLowerCase().includes(effectiveSearch);
+        const depPlaceMatch = (item.departurePlace || "").toLowerCase().includes(effectiveSearch);
+        const arrPlaceMatch = (item.arrivalPlace || "").toLowerCase().includes(effectiveSearch);
+
+        return idMatch || pkgMatch || captainMatch || vehicleMatch || depPlaceMatch || arrPlaceMatch;
       }
       return true;
     });
-  }, [bookings, statusFilter, paymentFilter, packageFilter, effectiveSearch]);
+  }, [bookings, statusFilter, tripTypeFilter, selectedPackageFilter, effectiveSearch]);
 
   // Pagination
   const totalPages = Math.ceil(filteredBookings.length / itemsPerPage) || 1;
@@ -162,2459 +153,1075 @@ export function BookingsView({ currentView, setCurrentView, searchQuery: globalS
     return filteredBookings.slice(start, start + itemsPerPage);
   }, [filteredBookings, currentPage, itemsPerPage]);
 
-  // Status Tab Counts
-  const statusCounts = useMemo(() => {
-    const counts = { All: bookings.length };
-    bookingStatusOptions.forEach((opt) => {
-      if (opt !== "All") {
-        counts[opt] = bookings.filter((b) => b.status.toLowerCase() === opt.toLowerCase()).length;
-      }
-    });
-    return counts;
-  }, [bookings]);
-
   // KPI Calculations
   const kpiStats = useMemo(() => {
-    const total = bookings.length;
-    const confirmed = bookings.filter((b) => b.status === "Confirmed").length;
-    const totalRevenue = bookings.reduce((acc, curr) => acc + (curr.amountPaid || 0), 0);
-    const pendingBalance = bookings.reduce((acc, curr) => acc + (curr.amountBalance || 0), 0);
-    return { total, confirmed, totalRevenue, pendingBalance };
+    const totalDepartures = bookings.length;
+    const openTrips = bookings.filter((b) => b.status === "OPEN" || b.status === "FAST_FILLING").length;
+    const weekendTrips = bookings.filter((b) => b.isWeekendTrip).length;
+    const totalSeats = bookings.reduce((sum, b) => sum + (b.totalSeats || 0), 0);
+    const totalBookedSeats = bookings.reduce((sum, b) => sum + (b.bookedSeats || 0), 0);
+    const occupancyPercent = totalSeats > 0 ? Math.round((totalBookedSeats / totalSeats) * 100) : 0;
+    return { totalDepartures, openTrips, weekendTrips, totalSeats, totalBookedSeats, occupancyPercent };
   }, [bookings]);
 
-  // ==========================================
-  // ADMIN ACTION HANDLERS
-  // ==========================================
+  // Navigate to Create Page
+  const handleOpenCreatePage = () => {
+    const defaultPkg = packages[0] || {};
+    const now = new Date();
+    const defaultDep = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
+    const defaultArr = new Date(defaultDep.getTime() + 3 * 24 * 60 * 60 * 1000);
 
-  // 1. Confirm Booking
-  const handleConfirmBooking = (bookingId) => {
-    setBookings((prev) =>
-      prev.map((b) => {
-        if (b.id === bookingId || b.bookingId === bookingId) {
-          return {
-            ...b,
-            status: "Confirmed",
-            internalNotes: [
-              ...b.internalNotes,
-              {
-                id: `note-${Date.now()}`,
-                author: "Admin Action",
-                text: "Booking marked as Confirmed.",
-                timestamp: new Date().toLocaleDateString("en-GB", {
-                  day: "2-digit",
-                  month: "short",
-                  year: "numeric",
-                  hour: "2-digit",
-                  minute: "2-digit",
-                }),
-              },
-            ],
-          };
-        }
-        return b;
-      })
-    );
-    setActiveMenuId(null);
-    triggerToast(`Booking ${bookingId} confirmed successfully!`);
+    setEditingBooking(null);
+    setFormData({
+      packageId: defaultPkg.id || "",
+      departureTime: defaultDep.toISOString().slice(0, 16),
+      departurePlace: defaultPkg.fromPlace || "New Delhi Airport T3",
+      arrivalTime: defaultArr.toISOString().slice(0, 16),
+      arrivalPlace: defaultPkg.toPlace || "Manali Mall Road",
+      captianName: "Captain Rajesh Sharma",
+      vehicleNumber: "DL-01-AB-1234",
+      vehicleName: "Toyota Innova Crysta",
+      totalSeats: 6,
+      bookedSeats: 0,
+      isWeekendTrip: false,
+      isLastMinute: false,
+      status: "OPEN",
+      tripPrice: defaultPkg.prices || 15000,
+    });
+    if (setCurrentView) setCurrentView("add-booking");
   };
 
-  // 2. Cancel Booking
-  const handleCancelBookingConfirm = () => {
-    if (!cancelModalBooking) return;
-    const targetId = cancelModalBooking.id;
-    setBookings((prev) =>
-      prev.map((b) => {
-        if (b.id === targetId) {
-          return {
-            ...b,
-            status: "Cancelled",
-            internalNotes: [
-              ...b.internalNotes,
-              {
-                id: `note-${Date.now()}`,
-                author: "Admin Action",
-                text: `Booking Cancelled. Reason: ${cancelReason}`,
-                timestamp: new Date().toLocaleDateString("en-GB", {
-                  day: "2-digit",
-                  month: "short",
-                  year: "numeric",
-                  hour: "2-digit",
-                  minute: "2-digit",
-                }),
-              },
-            ],
-          };
-        }
-        return b;
-      })
-    );
-    setCancelModalBooking(null);
-    setActiveMenuId(null);
-    triggerToast(`Booking ${cancelModalBooking.bookingId} cancelled.`);
+  // Open Edit Page
+  const handleOpenEditPage = (booking) => {
+    setEditingBooking(booking);
+    setFormData({
+      packageId: booking.packageId,
+      departureTime: booking.departureTime ? new Date(booking.departureTime).toISOString().slice(0, 16) : "",
+      departurePlace: booking.departurePlace || "",
+      arrivalTime: booking.arrivalTime ? new Date(booking.arrivalTime).toISOString().slice(0, 16) : "",
+      arrivalPlace: booking.arrivalPlace || "",
+      captianName: booking.captianName || "",
+      vehicleNumber: booking.vehicleNumber || "",
+      vehicleName: booking.vehicleName || "",
+      totalSeats: booking.totalSeats || 10,
+      bookedSeats: booking.bookedSeats || 0,
+      isWeekendTrip: Boolean(booking.isWeekendTrip),
+      isLastMinute: Boolean(booking.isLastMinute),
+      status: booking.status || "OPEN",
+      tripPrice: booking.tripPrice || booking.package?.prices || "",
+    });
+    if (setCurrentView) setCurrentView("add-booking");
   };
 
-  // 3. Change Status
-  const handleStatusChangeSubmit = (e) => {
-    e.preventDefault();
-    if (!statusChangeBooking) return;
-    setBookings((prev) =>
-      prev.map((b) => {
-        if (b.id === statusChangeBooking.id) {
-          return {
-            ...b,
-            status: selectedNewStatus,
-            internalNotes: [
-              ...b.internalNotes,
-              {
-                id: `note-${Date.now()}`,
-                author: "Admin Action",
-                text: `Status changed from ${b.status} to ${selectedNewStatus}.`,
-                timestamp: new Date().toLocaleDateString("en-GB", {
-                  day: "2-digit",
-                  month: "short",
-                  year: "numeric",
-                  hour: "2-digit",
-                  minute: "2-digit",
-                }),
-              },
-            ],
-          };
-        }
-        return b;
-      })
-    );
-    setStatusChangeBooking(null);
-    triggerToast(`Booking status updated to ${selectedNewStatus}`);
-  };
-
-  // 4. Record Payment
-  const handleRecordPaymentSubmit = (e) => {
-    e.preventDefault();
-    if (!paymentModalBooking) return;
-    const payAmt = Number(paymentFormData.amount);
-    if (isNaN(payAmt) || payAmt <= 0) {
-      alert("Please enter a valid payment amount greater than 0");
-      return;
-    }
-
-    setBookings((prev) =>
-      prev.map((b) => {
-        if (b.id === paymentModalBooking.id) {
-          const newPaid = (b.amountPaid || 0) + payAmt;
-          const newBalance = Math.max(0, b.amount - newPaid);
-          const newPaymentStatus = newBalance <= 0 ? "Paid" : "Partial";
-
-          const newTx = {
-            id: `tx-${Date.now()}`,
-            amount: payAmt,
-            mode: paymentFormData.mode,
-            transactionRef: paymentFormData.transactionRef || `TXN/${Date.now().toString().slice(-6)}`,
-            date: new Date().toLocaleDateString("en-GB", {
-              day: "2-digit",
-              month: "short",
-              year: "numeric",
-              hour: "2-digit",
-              minute: "2-digit",
-            }),
-            note: paymentFormData.note,
-            status: "Success",
-          };
-
-          return {
-            ...b,
-            amountPaid: newPaid,
-            amountBalance: newBalance,
-            paymentStatus: newPaymentStatus,
-            paymentDetails: [...b.paymentDetails, newTx],
-            internalNotes: [
-              ...b.internalNotes,
-              {
-                id: `note-${Date.now()}`,
-                author: "Accounts",
-                text: `Payment of ${formatINR(payAmt)} recorded via ${paymentFormData.mode}. Ref: ${newTx.transactionRef}`,
-                timestamp: newTx.date,
-              },
-            ],
-          };
-        }
-        return b;
-      })
-    );
-
-    setPaymentModalBooking(null);
-    triggerToast(`Payment of ${formatINR(payAmt)} recorded successfully!`);
-  };
-
-  // 5. Assign Trip Coordinator
-  const handleAssignCoordinatorSubmit = (coord) => {
-    if (!coordinatorModalBooking) return;
-    setBookings((prev) =>
-      prev.map((b) => {
-        if (b.id === coordinatorModalBooking.id) {
-          return {
-            ...b,
-            tripCoordinator: {
-              name: coord.name,
-              phone: coord.phone,
-              email: coord.email,
-            },
-            internalNotes: [
-              ...b.internalNotes,
-              {
-                id: `note-${Date.now()}`,
-                author: "Admin Action",
-                text: `Trip Coordinator assigned: ${coord.name} (${coord.phone})`,
-                timestamp: new Date().toLocaleDateString("en-GB", {
-                  day: "2-digit",
-                  month: "short",
-                  year: "numeric",
-                  hour: "2-digit",
-                  minute: "2-digit",
-                }),
-              },
-            ],
-          };
-        }
-        return b;
-      })
-    );
-    setCoordinatorModalBooking(null);
-    triggerToast(`Assigned ${coord.name} as Trip Coordinator!`);
-  };
-
-  // 6. Add Internal Note
-  const handleAddInternalNote = (targetBookingId) => {
-    if (!newNoteText.trim()) return;
-
-    setBookings((prev) =>
-      prev.map((b) => {
-        if (b.id === targetBookingId || b.bookingId === targetBookingId) {
-          const newNote = {
-            id: `note-${Date.now()}`,
-            author: "Admin Note",
-            text: newNoteText.trim(),
-            timestamp: new Date().toLocaleDateString("en-GB", {
-              day: "2-digit",
-              month: "short",
-              year: "numeric",
-              hour: "2-digit",
-              minute: "2-digit",
-            }),
-          };
-          const updated = {
-            ...b,
-            internalNotes: [...b.internalNotes, newNote],
-          };
-          if (viewingBooking && viewingBooking.id === b.id) {
-            setViewingBooking(updated);
-          }
-          return updated;
-        }
-        return b;
-      })
-    );
-
-    setNewNoteText("");
-    if (notesModalBooking) {
-      setNotesModalBooking(null);
-    }
-    triggerToast("Internal note added successfully!");
-  };
-
-  // 7. Create New Manual Booking
-  const handleCreateNewBooking = (e) => {
-    e.preventDefault();
-    if (!newBookingData.customerName || !newBookingData.customerPhone) {
-      alert("Please provide customer name and phone number");
-      return;
-    }
-
-    const nextIdNum = 1032 + bookings.length;
-    const newBookingId = `RSH${nextIdNum}`;
-    const selectedPkg = initialPackages.find((p) => p.id === newBookingData.packageId) || initialPackages[0];
-
-    const totalAmt = Number(newBookingData.amount) || 39998;
-    const paidAmt = Number(newBookingData.amountPaid) || totalAmt;
-    const balanceAmt = Math.max(0, totalAmt - paidAmt);
-    const payStatus = balanceAmt === 0 ? "Paid" : paidAmt > 0 ? "Partial" : "Pending";
-
-    const coordPreset = coordinatorPresets.find((c) => c.name === newBookingData.coordinatorName) || coordinatorPresets[0];
-
-    // Format Travel Date into e.g. "25 Oct"
-    const d = new Date(newBookingData.travelDate);
-    const travelDateFormatted = !isNaN(d.getTime())
-      ? `${d.getDate()} ${d.toLocaleString("en-US", { month: "short" })}`
-      : "25 Oct";
-
-    const newBookingItem = {
-      id: `booking-${nextIdNum}`,
-      bookingId: newBookingId,
-      customer: {
-        name: newBookingData.customerName.split(" ")[0],
-        fullName: newBookingData.customerName,
-        email: newBookingData.customerEmail || `${newBookingData.customerName.toLowerCase().replace(/\s+/g, ".")}@example.com`,
-        phone: newBookingData.customerPhone,
-        city: newBookingData.city || "New Delhi",
-        emergencyContact: "Emergency: " + newBookingData.customerPhone,
-        avatar: null,
-      },
-      package: {
-        id: selectedPkg.id,
-        name: selectedPkg.name.split(" ")[0],
-        fullName: selectedPkg.name,
-        destination: selectedPkg.destination,
-        duration: selectedPkg.duration || "5 Days / 4 Nights",
-        batchCode: `${selectedPkg.name.slice(0, 3).toUpperCase()}-26OCT25`,
-        pickupLocation: selectedPkg.pickupLocation || "Majnu Ka Tilla, Delhi",
-        image: selectedPkg.images?.[0] || "https://images.unsplash.com/photo-1581793745862-99fde7fa73d2?auto=format&fit=crop&w=600&q=80",
-      },
-      travelDate: travelDateFormatted,
-      travelDateFull: newBookingData.travelDate,
-      returnDate: "2026-10-30",
-      travellers: Number(newBookingData.travellers) || 2,
-      travellerDetails: [
-        {
-          name: newBookingData.customerName,
-          age: 28,
-          gender: "Not specified",
-          isLead: true,
-          idProof: "Aadhaar / ID Card",
-        },
-      ],
-      amount: totalAmt,
-      amountFormatted: formatINR(totalAmt),
-      amountPaid: paidAmt,
-      amountBalance: balanceAmt,
-      paymentStatus: payStatus,
-      status: "Confirmed",
-      paymentDetails: paidAmt > 0 ? [
-        {
-          id: `tx-${Date.now()}`,
-          amount: paidAmt,
-          mode: newBookingData.paymentMode,
-          transactionRef: `TXN/${Date.now().toString().slice(-6)}`,
-          date: new Date().toLocaleDateString("en-GB", {
-            day: "2-digit",
-            month: "short",
-            year: "numeric",
-            hour: "2-digit",
-            minute: "2-digit",
-          }),
-          note: "Initial payment recorded",
-          status: "Success",
-        },
-      ] : [],
-      tripCoordinator: {
-        name: coordPreset.name,
-        phone: coordPreset.phone,
-        email: coordPreset.email,
-      },
-      invoice: {
-        invoiceNumber: `INV-2026-${nextIdNum}`,
-        invoiceDate: new Date().toISOString().split("T")[0],
-        generated: true,
-        gstin: "07AAAAA0000A1Z5",
-        basePrice: Math.round(totalAmt / 1.05),
-        gstAmount: Math.round(totalAmt - totalAmt / 1.05),
-      },
-      voucher: {
-        voucherNumber: `VCH-${selectedPkg.name.slice(0, 3).toUpperCase()}-${nextIdNum}`,
-        generated: true,
-        issuedDate: new Date().toISOString().split("T")[0],
-        qrCode: `RSH-VCH-${nextIdNum}-VALID`,
-      },
-      internalNotes: [
-        {
-          id: `note-${Date.now()}`,
-          author: "Admin Entry",
-          text: newBookingData.internalNote || "Manual booking entered by Admin.",
-          timestamp: new Date().toLocaleDateString("en-GB", {
-            day: "2-digit",
-            month: "short",
-            year: "numeric",
-            hour: "2-digit",
-            minute: "2-digit",
-          }),
-        },
-      ],
-      createdAt: new Date().toISOString(),
-    };
-
-    setBookings([newBookingItem, ...bookings]);
-    setShowCreateModal(false);
+  // Return to list view
+  const handleBackToList = () => {
+    setEditingBooking(null);
     if (setCurrentView) setCurrentView("all-bookings");
-    triggerToast(`Booking ${newBookingId} created successfully!`);
   };
 
-  // Copy Booking ID
-  const handleCopyBookingId = (e, id) => {
-    e.stopPropagation();
-    navigator.clipboard.writeText(id);
-    triggerToast(`Copied ${id} to clipboard!`);
+  // Submit Create or Edit Booking Departure
+  const handleSubmitBooking = async (e) => {
+    e.preventDefault();
+    if (!formData.packageId) {
+      alert("Please select a package.");
+      return;
+    }
+    if (!formData.departureTime || !formData.arrivalTime) {
+      alert("Please specify departure and arrival date/time.");
+      return;
+    }
+    if (new Date(formData.arrivalTime) <= new Date(formData.departureTime)) {
+      alert("Arrival time must be after departure time.");
+      return;
+    }
+    if (Number(formData.bookedSeats) > Number(formData.totalSeats)) {
+      alert("Booked seats cannot exceed total seats.");
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const payload = {
+        packageId: Number(formData.packageId),
+        departureTime: new Date(formData.departureTime).toISOString(),
+        departurePlace: formData.departurePlace.trim(),
+        arrivalTime: new Date(formData.arrivalTime).toISOString(),
+        arrivalPlace: formData.arrivalPlace.trim(),
+        captianName: formData.captianName.trim(),
+        vehicleNumber: formData.vehicleNumber.trim(),
+        vehicleName: formData.vehicleName.trim(),
+        totalSeats: Number(formData.totalSeats),
+        bookedSeats: Number(formData.bookedSeats || 0),
+        isWeekendTrip: Boolean(formData.isWeekendTrip),
+        isLastMinute: Boolean(formData.isLastMinute),
+        status: formData.status,
+        tripPrice: formData.tripPrice ? Number(formData.tripPrice) : null,
+      };
+
+      if (editingBooking) {
+        await bookingsApi.update(editingBooking.id, payload);
+        triggerToast(`Trip Departure #${editingBooking.id} updated successfully!`);
+      } else {
+        await bookingsApi.create(payload);
+        triggerToast("New Package Departure scheduled successfully!");
+      }
+
+      handleBackToList();
+      await loadBookings();
+    } catch (err) {
+      console.error("Booking save error:", err);
+      alert(err.message || "Failed to save booking");
+    } finally {
+      setSubmitting(false);
+    }
   };
 
-  // Print function
-  const handlePrint = () => {
-    window.print();
+  // Quick Status Update
+  const handleQuickStatusChange = async (bookingId, newStatus) => {
+    try {
+      await bookingsApi.update(bookingId, { status: newStatus });
+      triggerToast(`Departure #${bookingId} status changed to ${newStatus}`);
+      await loadBookings();
+    } catch (err) {
+      alert(err.message || "Failed to update status");
+    }
   };
 
-  // Export CSV
-  const handleExportCSV = () => {
-    const headers = ["Booking ID", "Customer", "Phone", "Package", "Travel Date", "Travellers", "Amount", "Paid", "Balance", "Payment Status", "Booking Status"];
-    const rows = filteredBookings.map((b) => [
-      b.bookingId,
-      b.customer.fullName || b.customer.name,
-      b.customer.phone,
-      b.package.name,
-      b.travelDate,
-      b.travellers,
-      b.amount,
-      b.amountPaid,
-      b.amountBalance,
-      b.paymentStatus,
-      b.status,
-    ]);
-
-    const csvContent = "data:text/csv;charset=utf-8," + [headers.join(","), ...rows.map((r) => r.join(","))].join("\n");
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement("a");
-    link.setAttribute("href", encodedUri);
-    link.setAttribute("download", `RS_Holidays_Bookings_${new Date().toISOString().slice(0, 10)}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    triggerToast("Bookings CSV exported successfully!");
+  // Delete Booking
+  const handleDeleteBooking = async () => {
+    if (!deleteModalBooking) return;
+    try {
+      await bookingsApi.delete(deleteModalBooking.id);
+      triggerToast(`Departure #${deleteModalBooking.id} deleted successfully.`);
+      setDeleteModalBooking(null);
+      await loadBookings();
+    } catch (err) {
+      alert(err.message || "Failed to delete booking");
+    }
   };
+
+  const formatDateTime = (dateStr) => {
+    if (!dateStr) return "N/A";
+    const d = new Date(dateStr);
+    return d.toLocaleDateString("en-IN", {
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  };
+
+  const isCreateOrEditMode = currentView === "add-booking" || editingBooking !== null;
 
   return (
     <div className="bookings-page-container">
-      {/* 1. Page Header */}
-      <div className="bookings-header-row">
-        <div className="bookings-header-left">
-          <h1 className="bookings-header-title">
-            Bookings
-            <span className="title-badge">{bookings.length} Total</span>
-          </h1>
-          <p className="bookings-header-subtitle">
-            Manage customer trip reservations, track payment balances, dispatch travel vouchers, and assign coordinators.
-          </p>
-        </div>
-
-        <div className="bookings-header-actions">
-          <button
-            type="button"
-            className="btn-secondary-white"
-            onClick={handleExportCSV}
-            title="Export filtered bookings to CSV spreadsheet"
-          >
-            <i className="bi bi-file-earmark-spreadsheet" />
-            <span>Export CSV</span>
-          </button>
-
-          <button
-            type="button"
-            className="btn-primary-red"
-            onClick={() => setShowCreateModal(true)}
-          >
-            <i className="bi bi-plus-lg" />
-            <span>New Booking</span>
-          </button>
-        </div>
-      </div>
-
-      {/* 2. KPI Overview Stat Cards */}
-      <div className="bookings-stats-grid">
-        <div className="booking-stat-card">
-          <div className="booking-stat-icon-box icon-box-blue">
-            <i className="bi bi-ticket-perforated-fill" />
-          </div>
-          <div className="booking-stat-content">
-            <span className="booking-stat-label">Total Bookings</span>
-            <span className="booking-stat-value">{kpiStats.total}</span>
-            <span className="booking-stat-meta">Active reservation registry</span>
-          </div>
-        </div>
-
-        <div className="booking-stat-card">
-          <div className="booking-stat-icon-box icon-box-green">
-            <i className="bi bi-patch-check-fill" />
-          </div>
-          <div className="booking-stat-content">
-            <span className="booking-stat-label">Confirmed Trips</span>
-            <span className="booking-stat-value">{kpiStats.confirmed}</span>
-            <span className="booking-stat-meta">Ready for departure</span>
-          </div>
-        </div>
-
-        <div className="booking-stat-card">
-          <div className="booking-stat-icon-box icon-box-rose">
-            <i className="bi bi-currency-rupee" />
-          </div>
-          <div className="booking-stat-content">
-            <span className="booking-stat-label">Collected Revenue</span>
-            <span className="booking-stat-value">{formatINR(kpiStats.totalRevenue)}</span>
-            <span className="booking-stat-meta">Total gross receipts</span>
-          </div>
-        </div>
-
-        <div className="booking-stat-card">
-          <div className="booking-stat-icon-box icon-box-amber">
-            <i className="bi bi-hourglass-split" />
-          </div>
-          <div className="booking-stat-content">
-            <span className="booking-stat-label">Pending Payments</span>
-            <span className="booking-stat-value">{formatINR(kpiStats.pendingBalance)}</span>
-            <span className="booking-stat-meta">Awaiting settlement</span>
-          </div>
-        </div>
-      </div>
-
-      {/* 3. Filter & Toolbar Bar */}
-      <div className="bookings-toolbar-wrapper">
-        <div className="bookings-toolbar-top">
-          {/* Status Tabs */}
-          <div className="bookings-status-tabs">
-            {bookingStatusOptions.map((status) => (
-              <button
-                key={status}
-                type="button"
-                className={`booking-tab-btn ${statusFilter === status ? "active" : ""}`}
-                onClick={() => {
-                  setStatusFilter(status);
-                  setCurrentPage(1);
-                }}
-              >
-                <span>{status}</span>
-                <span className="booking-tab-badge">{statusCounts[status] || 0}</span>
-              </button>
-            ))}
-          </div>
-
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <span style={{ fontSize: "0.785rem", color: "#64748b", fontWeight: 600 }}>
-              Showing {filteredBookings.length} of {bookings.length} Bookings
-            </span>
-          </div>
-        </div>
-
-        <div className="bookings-toolbar-bottom">
-          {/* Live Search */}
-          <div className="bookings-search-box">
-            <i className="bi bi-search bookings-search-icon" />
-            <input
-              type="text"
-              className="bookings-search-input"
-              placeholder="Search by Booking ID (e.g. RSH1025), Customer, Package, Phone..."
-              value={localSearch}
-              onChange={(e) => {
-                setLocalSearch(e.target.value);
-                setCurrentPage(1);
-              }}
-            />
-            {localSearch && (
+      {/* Toast Feedback */}
+      {showToast && (
+        <div className="position-fixed bottom-0 end-0 p-3" style={{ zIndex: 9999 }}>
+          <div className="toast show align-items-center text-white bg-dark border-0 shadow-lg" role="alert">
+            <div className="d-flex">
+              <div className="toast-body d-flex align-items-center gap-2">
+                <i className="bi bi-check-circle-fill text-success fs-5"></i>
+                <span>{toastMessage}</span>
+              </div>
               <button
                 type="button"
-                onClick={() => setLocalSearch("")}
-                style={{
-                  position: "absolute",
-                  right: "10px",
-                  background: "none",
-                  border: "none",
-                  color: "#94a3b8",
-                  cursor: "pointer",
-                }}
-              >
-                <i className="bi bi-x-circle-fill" />
-              </button>
-            )}
-          </div>
-
-          {/* Payment Status Filter */}
-          <select
-            className="bookings-filter-select"
-            value={paymentFilter}
-            onChange={(e) => {
-              setPaymentFilter(e.target.value);
-              setCurrentPage(1);
-            }}
-          >
-            {paymentStatusOptions.map((opt) => (
-              <option key={opt} value={opt}>
-                {opt === "All" ? "Payment: All" : `Payment: ${opt}`}
-              </option>
-            ))}
-          </select>
-
-          {/* Package Filter */}
-          <select
-            className="bookings-filter-select"
-            value={packageFilter}
-            onChange={(e) => {
-              setPackageFilter(e.target.value);
-              setCurrentPage(1);
-            }}
-          >
-            <option value="All">All Packages</option>
-            {initialPackages.map((pkg) => (
-              <option key={pkg.id} value={pkg.name.split(" ")[0]}>
-                {pkg.name}
-              </option>
-            ))}
-          </select>
-
-          {/* Reset Filters Button */}
-          {(statusFilter !== "All" || paymentFilter !== "All" || packageFilter !== "All" || localSearch) && (
-            <button
-              type="button"
-              className="btn-secondary-white"
-              style={{ padding: "0.55rem 0.85rem", fontSize: "0.8rem" }}
-              onClick={() => {
-                setStatusFilter("All");
-                setPaymentFilter("All");
-                setPackageFilter("All");
-                setLocalSearch("");
-                setCurrentPage(1);
-              }}
-            >
-              <i className="bi bi-arrow-counterclockwise" />
-              <span>Reset</span>
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* 4. Bookings Table */}
-      <div className="bookings-table-card">
-        <div className="bookings-table-wrapper">
-          <table className="bookings-table">
-            <thead>
-              <tr>
-                <th>Booking ID</th>
-                <th>Customer</th>
-                <th>Package</th>
-                <th>Travel Date</th>
-                <th>Travellers</th>
-                <th>Amount</th>
-                <th>Payment</th>
-                <th>Status</th>
-                <th style={{ textAlign: "right", paddingRight: "1.25rem" }}>Admin Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {paginatedBookings.length > 0 ? (
-                paginatedBookings.map((b) => (
-                  <tr key={b.id}>
-                    {/* 1. Booking ID */}
-                    <td>
-                      <span className="booking-id-tag">
-                        {b.bookingId}
-                        <button
-                          type="button"
-                          className="copy-id-btn"
-                          title="Copy Booking ID"
-                          onClick={(e) => handleCopyBookingId(e, b.bookingId)}
-                        >
-                          <i className="bi bi-copy" />
-                        </button>
-                      </span>
-                    </td>
-
-                    {/* 2. Customer */}
-                    <td>
-                      <div className="booking-customer-cell">
-                        {b.customer.avatar ? (
-                          <img
-                            src={b.customer.avatar}
-                            alt={b.customer.name}
-                            className="customer-avatar-img"
-                          />
-                        ) : (
-                          <div className="customer-avatar-fallback">
-                            {b.customer.name.slice(0, 2).toUpperCase()}
-                          </div>
-                        )}
-                        <div className="customer-info-box">
-                          <span className="customer-name-text">
-                            {b.customer.name}
-                          </span>
-                          <span className="customer-sub-text">
-                            <i className="bi bi-telephone-fill" style={{ fontSize: "0.68rem" }} />
-                            {b.customer.phone}
-                          </span>
-                        </div>
-                      </div>
-                    </td>
-
-                    {/* 3. Package */}
-                    <td>
-                      <div className="booking-package-cell">
-                        <img
-                          src={b.package.image}
-                          alt={b.package.name}
-                          className="package-mini-thumb"
-                        />
-                        <div className="package-info-box">
-                          <span className="package-name-text">{b.package.name}</span>
-                          <span className="package-sub-text">
-                            <i className="bi bi-geo-alt-fill" style={{ fontSize: "0.68rem", color: "#e11d48" }} />
-                            {b.package.destination}
-                          </span>
-                        </div>
-                      </div>
-                    </td>
-
-                    {/* 4. Travel Date */}
-                    <td>
-                      <div className="booking-date-cell">
-                        <span className="date-main-text">
-                          <i className="bi bi-calendar-event" style={{ color: "#e11d48", fontSize: "0.75rem" }} />
-                          {b.travelDate}
-                        </span>
-                        <span className="date-sub-text">{b.package.duration}</span>
-                      </div>
-                    </td>
-
-                    {/* 5. Travellers */}
-                    <td>
-                      <span className="booking-travellers-cell" title={`${b.travellers} Passenger(s)`}>
-                        <i className="bi bi-people-fill" style={{ color: "#64748b" }} />
-                        {b.travellers}
-                      </span>
-                    </td>
-
-                    {/* 6. Amount */}
-                    <td>
-                      <div className="booking-amount-cell">
-                        <span className="amount-main-text">
-                          {b.amountFormatted || formatINR(b.amount)}
-                        </span>
-                        {b.amountBalance > 0 ? (
-                          <span className="amount-balance-text">
-                            Due: {formatINR(b.amountBalance)}
-                          </span>
-                        ) : (
-                          <span style={{ fontSize: "0.72rem", color: "#10b981", fontWeight: 600 }}>
-                            Cleared
-                          </span>
-                        )}
-                      </div>
-                    </td>
-
-                    {/* 7. Payment */}
-                    <td>
-                      <span className={`payment-badge ${b.paymentStatus.toLowerCase()}`}>
-                        <span className="badge-dot" />
-                        {b.paymentStatus}
-                      </span>
-                    </td>
-
-                    {/* 8. Status */}
-                    <td>
-                      <span
-                        className={`booking-status-badge ${b.status.toLowerCase().replace(/\s+/g, "-")}`}
-                      >
-                        <span className="badge-dot" />
-                        {b.status}
-                      </span>
-                    </td>
-
-                    {/* 9. Actions Column */}
-                    <td>
-                      <div className="booking-actions-cell" style={{ justifyContent: "flex-end" }}>
-                        {/* Quick View Button */}
-                        <button
-                          type="button"
-                          className="action-icon-btn view"
-                          title="View Full Booking"
-                          onClick={() => {
-                            setViewingBooking(b);
-                            setActiveModalTab("overview");
-                          }}
-                        >
-                          <i className="bi bi-eye" />
-                        </button>
-
-                        {/* Quick Confirm Button */}
-                        {b.status !== "Confirmed" && (
-                          <button
-                            type="button"
-                            className="action-icon-btn confirm"
-                            title="Confirm Booking"
-                            onClick={() => handleConfirmBooking(b.id)}
-                          >
-                            <i className="bi bi-check-lg" />
-                          </button>
-                        )}
-
-                        {/* Quick Cancel Button */}
-                        {b.status !== "Cancelled" && (
-                          <button
-                            type="button"
-                            className="action-icon-btn cancel"
-                            title="Cancel Booking"
-                            onClick={() => setCancelModalBooking(b)}
-                          >
-                            <i className="bi bi-x-lg" />
-                          </button>
-                        )}
-
-                        {/* 3-dots Menu Button */}
-                        <button
-                          type="button"
-                          className="action-icon-btn"
-                          title="More Actions"
-                          onClick={() => setActiveMenuId(activeMenuId === b.id ? null : b.id)}
-                        >
-                          <i className="bi bi-three-dots-vertical" />
-                        </button>
-
-                        {/* Dropdown Menu for All Admin Actions */}
-                        {activeMenuId === b.id && (
-                          <div className="action-dropdown-menu" ref={menuDropdownRef}>
-                            <button
-                              type="button"
-                              className="dropdown-action-item"
-                              onClick={() => {
-                                setViewingBooking(b);
-                                setActiveModalTab("overview");
-                                setActiveMenuId(null);
-                              }}
-                            >
-                              <i className="bi bi-eye" />
-                              <span>View Booking</span>
-                            </button>
-
-                            <button
-                              type="button"
-                              className="dropdown-action-item"
-                              onClick={() => {
-                                setStatusChangeBooking(b);
-                                setSelectedNewStatus(b.status);
-                                setActiveMenuId(null);
-                              }}
-                            >
-                              <i className="bi bi-arrow-repeat" />
-                              <span>Change Status</span>
-                            </button>
-
-                            <button
-                              type="button"
-                              className="dropdown-action-item"
-                              onClick={() => {
-                                setPaymentModalBooking(b);
-                                setPaymentFormData({
-                                  amount: b.amountBalance > 0 ? b.amountBalance : "",
-                                  mode: "UPI (Google Pay)",
-                                  transactionRef: "",
-                                  note: "Payment recorded by admin",
-                                });
-                                setActiveMenuId(null);
-                              }}
-                            >
-                              <i className="bi bi-cash-stack" />
-                              <span>Record Payment</span>
-                            </button>
-
-                            <button
-                              type="button"
-                              className="dropdown-action-item"
-                              onClick={() => {
-                                setInvoiceModalBooking(b);
-                                setActiveMenuId(null);
-                              }}
-                            >
-                              <i className="bi bi-receipt" />
-                              <span>Generate Invoice</span>
-                            </button>
-
-                            <button
-                              type="button"
-                              className="dropdown-action-item"
-                              onClick={() => {
-                                setVoucherModalBooking(b);
-                                setActiveMenuId(null);
-                              }}
-                            >
-                              <i className="bi bi-file-earmark-arrow-down" />
-                              <span>Download Voucher</span>
-                            </button>
-
-                            <button
-                              type="button"
-                              className="dropdown-action-item"
-                              onClick={() => {
-                                setCoordinatorModalBooking(b);
-                                setSelectedCoordinator(b.tripCoordinator);
-                                setActiveMenuId(null);
-                              }}
-                            >
-                              <i className="bi bi-person-badge" />
-                              <span>Assign Coordinator</span>
-                            </button>
-
-                            <button
-                              type="button"
-                              className="dropdown-action-item"
-                              onClick={() => {
-                                setNotesModalBooking(b);
-                                setActiveMenuId(null);
-                              }}
-                            >
-                              <i className="bi bi-chat-left-text" />
-                              <span>Add Internal Notes</span>
-                            </button>
-
-                            <div className="dropdown-divider" />
-
-                            {b.status !== "Confirmed" && (
-                              <button
-                                type="button"
-                                className="dropdown-action-item"
-                                style={{ color: "#059669" }}
-                                onClick={() => handleConfirmBooking(b.id)}
-                              >
-                                <i className="bi bi-check-circle" style={{ color: "#059669" }} />
-                                <span>Confirm Booking</span>
-                              </button>
-                            )}
-
-                            {b.status !== "Cancelled" && (
-                              <button
-                                type="button"
-                                className="dropdown-action-item danger"
-                                onClick={() => {
-                                  setCancelModalBooking(b);
-                                  setActiveMenuId(null);
-                                }}
-                              >
-                                <i className="bi bi-x-circle" />
-                                <span>Cancel Booking</span>
-                              </button>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))
-              ) : (
-                <tr>
-                  <td colSpan="9">
-                    <div className="trips-empty-state">
-                      <div className="empty-icon-circle">
-                        <i className="bi bi-search" />
-                      </div>
-                      <h3>No Bookings Found</h3>
-                      <p>
-                        We could not find any bookings matching your current search or filter criteria.
-                      </p>
-                      <button
-                        type="button"
-                        className="btn-secondary-white"
-                        onClick={() => {
-                          setStatusFilter("All");
-                          setPaymentFilter("All");
-                          setPackageFilter("All");
-                          setLocalSearch("");
-                        }}
-                      >
-                        Reset All Filters
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-
-        {/* Pagination Bar */}
-        <div className="table-pagination-bar">
-          <div>
-            Showing <strong>{filteredBookings.length > 0 ? (currentPage - 1) * itemsPerPage + 1 : 0}</strong> to{" "}
-            <strong>{Math.min(currentPage * itemsPerPage, filteredBookings.length)}</strong> of{" "}
-            <strong>{filteredBookings.length}</strong> bookings
-          </div>
-          <div className="pagination-controls">
-            <button
-              type="button"
-              className="page-btn"
-              disabled={currentPage === 1}
-              onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-            >
-              <i className="bi bi-chevron-left" /> Prev
-            </button>
-            {Array.from({ length: totalPages }, (_, i) => i + 1).map((num) => (
-              <button
-                key={num}
-                type="button"
-                className={`page-btn ${currentPage === num ? "active" : ""}`}
-                onClick={() => setCurrentPage(num)}
-              >
-                {num}
-              </button>
-            ))}
-            <button
-              type="button"
-              className="page-btn"
-              disabled={currentPage === totalPages}
-              onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-            >
-              Next <i className="bi bi-chevron-right" />
-            </button>
+                className="btn-close btn-close-white me-2 m-auto"
+                onClick={() => setShowToast(false)}
+              ></button>
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
       {/* =========================================================
-          MODAL 1: VIEW BOOKING FULL DETAILS
-         ========================================================= */}
-      {viewingBooking && (
-        <div className="booking-modal-overlay" onClick={() => setViewingBooking(null)}>
-          <div className="booking-modal-box large" onClick={(e) => e.stopPropagation()}>
-            <div className="booking-modal-header">
-              <div className="modal-header-title-box">
-                <div className="modal-header-icon">
-                  <i className="bi bi-ticket-detailed" />
-                </div>
-                <div>
-                  <h3>Booking Details: {viewingBooking.bookingId}</h3>
-                  <p>Customer: {viewingBooking.customer.fullName || viewingBooking.customer.name} • {viewingBooking.customer.phone}</p>
-                </div>
+          PAGE 1: DEDICATED ADD / EDIT DEPARTURE PAGE (NOT A MODAL)
+          ========================================================= */}
+      {isCreateOrEditMode ? (
+        <div className="add-booking-page-section">
+          {/* Breadcrumb & Header Banner */}
+          <div className="pdf-preset-banner">
+            <nav className="pkg-breadcrumb" aria-label="breadcrumb">
+              <span style={{ cursor: "pointer" }} onClick={handleBackToList}>
+                Bookings & Departures
+              </span>
+              <span>&gt;</span>
+              <span className="active">
+                {editingBooking ? `Edit Departure #${editingBooking.id}` : "Schedule New Departure"}
+              </span>
+            </nav>
+
+            <div className="pkg-header-row">
+              <div>
+                <h1 className="pkg-header-title">
+                  {editingBooking ? `Edit Departure #${editingBooking.id}` : "Schedule Package Departure"}
+                </h1>
+                <p className="pkg-header-subtitle">
+                  {editingBooking
+                    ? "Update trip details, fleet vehicle, captain, or seat occupancy in database."
+                    : "Schedule a new tour departure linked to a package with dedicated fleet, captain, and seating inventory."}
+                </p>
               </div>
-              <button
-                type="button"
-                className="modal-close-icon-btn"
-                onClick={() => setViewingBooking(null)}
-              >
-                <i className="bi bi-x-lg" />
+              <button type="button" className="back-to-packages-btn" onClick={handleBackToList}>
+                <i className="bi bi-arrow-left" />
+                <span>Back to Bookings</span>
               </button>
             </div>
+          </div>
 
-            <div className="booking-modal-body">
-              {/* Hero Summary Card */}
-              <div className="booking-detail-hero">
-                <img
-                  src={viewingBooking.package.image}
-                  alt={viewingBooking.package.name}
-                  className="hero-pkg-image"
-                />
-                <div className="hero-main-info">
-                  <div className="hero-booking-badge">
-                    <span className="booking-id-tag">{viewingBooking.bookingId}</span>
-                    <span className={`booking-status-badge ${viewingBooking.status.toLowerCase().replace(/\s+/g, "-")}`}>
-                      {viewingBooking.status}
-                    </span>
-                    <span className={`payment-badge ${viewingBooking.paymentStatus.toLowerCase()}`}>
-                      {viewingBooking.paymentStatus}
-                    </span>
-                  </div>
-                  <h3 className="hero-title">{viewingBooking.package.fullName || viewingBooking.package.name}</h3>
-                  <p className="hero-subtitle">
-                    <span><i className="bi bi-calendar-check" /> Travel: {viewingBooking.travelDate} ({viewingBooking.package.duration})</span>
-                    <span><i className="bi bi-people" /> {viewingBooking.travellers} Travellers</span>
-                    <span><i className="bi bi-pin-map" /> {viewingBooking.package.destination}</span>
-                  </p>
-                </div>
-
-                <div className="hero-actions-box">
-                  <span style={{ fontSize: "1.25rem", fontWeight: 800, color: "#0f172a" }}>
-                    {formatINR(viewingBooking.amount)}
-                  </span>
-                  <div style={{ display: "flex", gap: 6 }}>
-                    <button
-                      type="button"
-                      className="btn-secondary-white btn-xs"
-                      onClick={() => setInvoiceModalBooking(viewingBooking)}
+          <form onSubmit={handleSubmitBooking}>
+            <div className="row g-4 mb-4">
+              {/* Left Column: Route & Timings */}
+              <div className="col-lg-7">
+                {/* Section 1: Package & Route */}
+                <div className="card border-0 shadow-sm rounded-3 mb-4">
+                  <div className="card-header bg-white py-3 border-bottom d-flex align-items-center gap-2">
+                    <span
+                      className="badge rounded-circle bg-danger text-white d-flex align-items-center justify-content-center"
+                      style={{ width: "26px", height: "26px", fontSize: "0.85rem" }}
                     >
-                      <i className="bi bi-receipt" /> Invoice
-                    </button>
-                    <button
-                      type="button"
-                      className="btn-primary-red btn-xs"
-                      onClick={() => setVoucherModalBooking(viewingBooking)}
-                    >
-                      <i className="bi bi-ticket-perforated" /> Voucher
-                    </button>
+                      1
+                    </span>
+                    <h5 className="fw-bold mb-0 text-dark">Package & Route Selection</h5>
                   </div>
-                </div>
-              </div>
-
-              {/* Modal Tabs */}
-              <div className="modal-nav-tabs">
-                <button
-                  type="button"
-                  className={`modal-tab-btn ${activeModalTab === "overview" ? "active" : ""}`}
-                  onClick={() => setActiveModalTab("overview")}
-                >
-                  <i className="bi bi-info-circle" /> Overview & Travellers
-                </button>
-                <button
-                  type="button"
-                  className={`modal-tab-btn ${activeModalTab === "payment" ? "active" : ""}`}
-                  onClick={() => setActiveModalTab("payment")}
-                >
-                  <i className="bi bi-credit-card" /> Payment & Billing
-                </button>
-                <button
-                  type="button"
-                  className={`modal-tab-btn ${activeModalTab === "coordinator" ? "active" : ""}`}
-                  onClick={() => setActiveModalTab("coordinator")}
-                >
-                  <i className="bi bi-person-badge" /> Trip Coordinator
-                </button>
-                <button
-                  type="button"
-                  className={`modal-tab-btn ${activeModalTab === "notes" ? "active" : ""}`}
-                  onClick={() => setActiveModalTab("notes")}
-                >
-                  <i className="bi bi-chat-left-dots" /> Internal Notes ({viewingBooking.internalNotes.length})
-                </button>
-              </div>
-
-              {/* Tab 1: Overview */}
-              {activeModalTab === "overview" && (
-                <div>
-                  <div className="detail-grid-2">
-                    <div className="detail-section-card">
-                      <div className="detail-section-header">
-                        <h4><i className="bi bi-person-circle" /> Lead Customer Contact</h4>
-                      </div>
-                      <div className="detail-info-row">
-                        <span className="detail-info-label">Full Name</span>
-                        <span className="detail-info-val">{viewingBooking.customer.fullName || viewingBooking.customer.name}</span>
-                      </div>
-                      <div className="detail-info-row">
-                        <span className="detail-info-label">Phone</span>
-                        <span className="detail-info-val">{viewingBooking.customer.phone}</span>
-                      </div>
-                      <div className="detail-info-row">
-                        <span className="detail-info-label">Email</span>
-                        <span className="detail-info-val">{viewingBooking.customer.email}</span>
-                      </div>
-                      <div className="detail-info-row">
-                        <span className="detail-info-label">City</span>
-                        <span className="detail-info-val">{viewingBooking.customer.city}</span>
-                      </div>
-                      <div className="detail-info-row">
-                        <span className="detail-info-label">Emergency Contact</span>
-                        <span className="detail-info-val">{viewingBooking.customer.emergencyContact}</span>
-                      </div>
-                    </div>
-
-                    <div className="detail-section-card">
-                      <div className="detail-section-header">
-                        <h4><i className="bi bi-bus-front" /> Departure & Logistics</h4>
-                      </div>
-                      <div className="detail-info-row">
-                        <span className="detail-info-label">Package Batch</span>
-                        <span className="detail-info-val">{viewingBooking.package.batchCode || "Standard Batch"}</span>
-                      </div>
-                      <div className="detail-info-row">
-                        <span className="detail-info-label">Travel Date</span>
-                        <span className="detail-info-val">{viewingBooking.travelDate} (Return: {viewingBooking.returnDate || "N/A"})</span>
-                      </div>
-                      <div className="detail-info-row">
-                        <span className="detail-info-label">Boarding / Pickup</span>
-                        <span className="detail-info-val">{viewingBooking.package.pickupLocation}</span>
-                      </div>
-                      <div className="detail-info-row">
-                        <span className="detail-info-label">Booking Created</span>
-                        <span className="detail-info-val">
-                          {new Date(viewingBooking.createdAt).toLocaleString("en-GB", {
-                            day: "2-digit",
-                            month: "short",
-                            year: "numeric",
-                          })}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Travellers Manifest */}
-                  <div className="detail-section-card">
-                    <div className="detail-section-header">
-                      <h4><i className="bi bi-people-fill" /> Passenger Manifest ({viewingBooking.travellers} Travellers)</h4>
-                    </div>
-                    <table className="travellers-subtable">
-                      <thead>
-                        <tr>
-                          <th>#</th>
-                          <th>Passenger Name</th>
-                          <th>Age / Gender</th>
-                          <th>Role</th>
-                          <th>ID Proof Verification</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {viewingBooking.travellerDetails?.map((t, idx) => (
-                          <tr key={idx}>
-                            <td>{idx + 1}</td>
-                            <td><strong>{t.name}</strong></td>
-                            <td>{t.age} Yrs • {t.gender}</td>
-                            <td>
-                              {t.isLead ? (
-                                <span style={{ color: "#e11d48", fontWeight: 700, fontSize: "0.75rem" }}>
-                                  Lead Passenger
-                                </span>
-                              ) : (
-                                "Companion"
-                              )}
-                            </td>
-                            <td>
-                              <span style={{ color: "#059669", fontSize: "0.75rem", fontWeight: 600 }}>
-                                <i className="bi bi-shield-check" /> {t.idProof || "Government ID"}
-                              </span>
-                            </td>
-                          </tr>
+                  <div className="card-body p-4">
+                    <div className="mb-3">
+                      <label className="form-label fw-bold text-dark">
+                        Select Holiday Package <span className="text-danger">*</span>
+                      </label>
+                      <select
+                        className="form-select"
+                        required
+                        value={formData.packageId}
+                        onChange={(e) => {
+                          const sel = packages.find((p) => String(p.id) === String(e.target.value));
+                          setFormData((prev) => ({
+                            ...prev,
+                            packageId: e.target.value,
+                            departurePlace: sel?.fromPlace || prev.departurePlace,
+                            arrivalPlace: sel?.toPlace || prev.arrivalPlace,
+                            tripPrice: sel?.prices || prev.tripPrice,
+                          }));
+                        }}
+                      >
+                        <option value="">-- Choose a Holiday Package --</option>
+                        {packages.map((pkg) => (
+                          <option key={pkg.id} value={pkg.id}>
+                            {pkg.packageName} ({pkg.toPlace || pkg.state}) - ₹{pkg.prices?.toLocaleString("en-IN")}
+                          </option>
                         ))}
-                      </tbody>
-                    </table>
+                      </select>
+                      <div className="form-text text-muted">
+                        Selecting a package will automatically pre-fill origin, destination, and default price.
+                      </div>
+                    </div>
+
+                    <div className="row g-3">
+                      <div className="col-md-6">
+                        <label className="form-label fw-bold">Departure Pickup Point *</label>
+                        <input
+                          type="text"
+                          className="form-control"
+                          placeholder="e.g. Majnu Ka Tilla, Delhi / Airport T3"
+                          required
+                          value={formData.departurePlace}
+                          onChange={(e) => setFormData({ ...formData, departurePlace: e.target.value })}
+                        />
+                      </div>
+                      <div className="col-md-6">
+                        <label className="form-label fw-bold">Arrival Drop Point *</label>
+                        <input
+                          type="text"
+                          className="form-control"
+                          placeholder="e.g. Mall Road Manali / Dal Lake Gate 2"
+                          required
+                          value={formData.arrivalPlace}
+                          onChange={(e) => setFormData({ ...formData, arrivalPlace: e.target.value })}
+                        />
+                      </div>
+                    </div>
                   </div>
                 </div>
-              )}
 
-              {/* Tab 2: Payment & Invoicing */}
-              {activeModalTab === "payment" && (
-                <div>
-                  <div className="detail-grid-2">
-                    <div className="detail-section-card">
-                      <div className="detail-section-header">
-                        <h4><i className="bi bi-wallet2" /> Billing Status</h4>
-                        <span className={`payment-badge ${viewingBooking.paymentStatus.toLowerCase()}`}>
-                          {viewingBooking.paymentStatus}
-                        </span>
-                      </div>
-                      <div className="detail-info-row">
-                        <span className="detail-info-label">Total Booking Amount</span>
-                        <span className="detail-info-val" style={{ fontSize: "1rem" }}>{formatINR(viewingBooking.amount)}</span>
-                      </div>
-                      <div className="detail-info-row">
-                        <span className="detail-info-label">Amount Paid</span>
-                        <span className="detail-info-val" style={{ color: "#059669", fontWeight: 700 }}>
-                          {formatINR(viewingBooking.amountPaid)}
-                        </span>
-                      </div>
-                      <div className="detail-info-row">
-                        <span className="detail-info-label">Remaining Balance</span>
-                        <span className="detail-info-val" style={{ color: viewingBooking.amountBalance > 0 ? "#dc2626" : "#059669", fontWeight: 700 }}>
-                          {formatINR(viewingBooking.amountBalance)}
-                        </span>
-                      </div>
-                      <div style={{ marginTop: "1rem", display: "flex", gap: 8 }}>
-                        <button
-                          type="button"
-                          className="btn-primary-red btn-xs"
-                          onClick={() => {
-                            setPaymentModalBooking(viewingBooking);
-                            setPaymentFormData({
-                              amount: viewingBooking.amountBalance > 0 ? viewingBooking.amountBalance : "",
-                              mode: "UPI (Google Pay)",
-                              transactionRef: "",
-                              note: "Payment recorded",
-                            });
-                          }}
-                        >
-                          <i className="bi bi-plus-circle" /> Record New Payment
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="detail-section-card">
-                      <div className="detail-section-header">
-                        <h4><i className="bi bi-receipt" /> Tax Invoice</h4>
-                        <span style={{ fontSize: "0.75rem", color: "#64748b" }}>
-                          {viewingBooking.invoice?.invoiceNumber || "Pending"}
-                        </span>
-                      </div>
-                      <div className="detail-info-row">
-                        <span className="detail-info-label">Invoice Number</span>
-                        <span className="detail-info-val">{viewingBooking.invoice?.invoiceNumber}</span>
-                      </div>
-                      <div className="detail-info-row">
-                        <span className="detail-info-label">Invoice Date</span>
-                        <span className="detail-info-val">{viewingBooking.invoice?.invoiceDate}</span>
-                      </div>
-                      <div className="detail-info-row">
-                        <span className="detail-info-label">GSTIN</span>
-                        <span className="detail-info-val">{viewingBooking.invoice?.gstin}</span>
-                      </div>
-                      <div style={{ marginTop: "1rem" }}>
-                        <button
-                          type="button"
-                          className="btn-secondary-white btn-xs"
-                          onClick={() => setInvoiceModalBooking(viewingBooking)}
-                        >
-                          <i className="bi bi-printer" /> Preview & Print Invoice
-                        </button>
-                      </div>
-                    </div>
+                {/* Section 2: Date & Time Schedule */}
+                <div className="card border-0 shadow-sm rounded-3">
+                  <div className="card-header bg-white py-3 border-bottom d-flex align-items-center gap-2">
+                    <span
+                      className="badge rounded-circle bg-danger text-white d-flex align-items-center justify-content-center"
+                      style={{ width: "26px", height: "26px", fontSize: "0.85rem" }}
+                    >
+                      2
+                    </span>
+                    <h5 className="fw-bold mb-0 text-dark">Schedule & Timings</h5>
                   </div>
-
-                  {/* Payment Transactions Log */}
-                  <div className="detail-section-card" style={{ marginTop: "1rem" }}>
-                    <div className="detail-section-header">
-                      <h4><i className="bi bi-list-check" /> Recorded Payment Transactions</h4>
+                  <div className="card-body p-4">
+                    <div className="row g-3">
+                      <div className="col-md-6">
+                        <label className="form-label fw-bold">Departure Date & Time *</label>
+                        <input
+                          type="datetime-local"
+                          className="form-control"
+                          required
+                          value={formData.departureTime}
+                          onChange={(e) => setFormData({ ...formData, departureTime: e.target.value })}
+                        />
+                      </div>
+                      <div className="col-md-6">
+                        <label className="form-label fw-bold">Arrival Date & Time *</label>
+                        <input
+                          type="datetime-local"
+                          className="form-control"
+                          required
+                          value={formData.arrivalTime}
+                          onChange={(e) => setFormData({ ...formData, arrivalTime: e.target.value })}
+                        />
+                      </div>
                     </div>
-                    {viewingBooking.paymentDetails?.length > 0 ? (
-                      <table className="travellers-subtable">
-                        <thead>
-                          <tr>
-                            <th>Date & Time</th>
-                            <th>Amount</th>
-                            <th>Payment Mode</th>
-                            <th>Reference / UTR</th>
-                            <th>Note</th>
-                            <th>Status</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {viewingBooking.paymentDetails.map((tx, idx) => (
-                            <tr key={idx}>
-                              <td>{tx.date}</td>
-                              <td><strong>{formatINR(tx.amount)}</strong></td>
-                              <td>{tx.mode}</td>
-                              <td><code style={{ fontSize: "0.75rem" }}>{tx.transactionRef}</code></td>
-                              <td>{tx.note || "—"}</td>
-                              <td>
-                                <span style={{ color: tx.amount < 0 ? "#7c3aed" : "#059669", fontWeight: 700 }}>
-                                  {tx.status || "Success"}
-                                </span>
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    ) : (
-                      <p style={{ fontSize: "0.85rem", color: "#64748b", margin: 0 }}>
-                        No payments recorded yet for this booking. Click "Record New Payment" to add a transaction.
-                      </p>
-                    )}
                   </div>
                 </div>
-              )}
+              </div>
 
-              {/* Tab 3: Coordinator */}
-              {activeModalTab === "coordinator" && (
-                <div>
-                  <div className="detail-section-card" style={{ marginBottom: "1rem" }}>
-                    <div className="detail-section-header">
-                      <h4><i className="bi bi-person-badge-fill" /> Assigned Trip Coordinator</h4>
-                      <button
-                        type="button"
-                        className="btn-secondary-white btn-xs"
-                        onClick={() => {
-                          setCoordinatorModalBooking(viewingBooking);
-                          setSelectedCoordinator(viewingBooking.tripCoordinator);
-                        }}
+              {/* Right Column: Fleet, Inventory & Settings */}
+              <div className="col-lg-5">
+                {/* Section 3: Fleet & Captain Allocation */}
+                <div className="card border-0 shadow-sm rounded-3 mb-4">
+                  <div className="card-header bg-white py-3 border-bottom d-flex align-items-center gap-2">
+                    <span
+                      className="badge rounded-circle bg-danger text-white d-flex align-items-center justify-content-center"
+                      style={{ width: "26px", height: "26px", fontSize: "0.85rem" }}
+                    >
+                      3
+                    </span>
+                    <h5 className="fw-bold mb-0 text-dark">Captain & Fleet Vehicle</h5>
+                  </div>
+                  <div className="card-body p-4">
+                    <div className="mb-3">
+                      <label className="form-label fw-bold">Captain / Driver Name *</label>
+                      <input
+                        type="text"
+                        className="form-control"
+                        placeholder="e.g. Captain Rajesh Sharma"
+                        required
+                        value={formData.captianName}
+                        onChange={(e) => setFormData({ ...formData, captianName: e.target.value })}
+                      />
+                    </div>
+                    <div className="mb-3">
+                      <label className="form-label fw-bold">Vehicle Model / Type *</label>
+                      <input
+                        type="text"
+                        className="form-control"
+                        placeholder="e.g. Toyota Innova Crysta / Volvo Semi-Sleeper"
+                        required
+                        value={formData.vehicleName}
+                        onChange={(e) => setFormData({ ...formData, vehicleName: e.target.value })}
+                      />
+                    </div>
+                    <div>
+                      <label className="form-label fw-bold">Vehicle Number Plate *</label>
+                      <input
+                        type="text"
+                        className="form-control"
+                        placeholder="e.g. DL-01-AB-1234"
+                        required
+                        value={formData.vehicleNumber}
+                        onChange={(e) => setFormData({ ...formData, vehicleNumber: e.target.value })}
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Section 4: Inventory, Pricing & Categorization */}
+                <div className="card border-0 shadow-sm rounded-3">
+                  <div className="card-header bg-white py-3 border-bottom d-flex align-items-center gap-2">
+                    <span
+                      className="badge rounded-circle bg-danger text-white d-flex align-items-center justify-content-center"
+                      style={{ width: "26px", height: "26px", fontSize: "0.85rem" }}
+                    >
+                      4
+                    </span>
+                    <h5 className="fw-bold mb-0 text-dark">Seats, Price & Status</h5>
+                  </div>
+                  <div className="card-body p-4">
+                    <div className="row g-3 mb-3">
+                      <div className="col-6">
+                        <label className="form-label fw-bold">Total Capacity *</label>
+                        <input
+                          type="number"
+                          className="form-control"
+                          min="1"
+                          required
+                          value={formData.totalSeats}
+                          onChange={(e) => setFormData({ ...formData, totalSeats: e.target.value })}
+                        />
+                      </div>
+                      <div className="col-6">
+                        <label className="form-label fw-bold">Booked Seats</label>
+                        <input
+                          type="number"
+                          className="form-control"
+                          min="0"
+                          max={formData.totalSeats}
+                          value={formData.bookedSeats}
+                          onChange={(e) => setFormData({ ...formData, bookedSeats: e.target.value })}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="mb-3">
+                      <label className="form-label fw-bold">Trip Price Per Seat (₹)</label>
+                      <input
+                        type="number"
+                        className="form-control"
+                        placeholder="e.g. 15000"
+                        value={formData.tripPrice}
+                        onChange={(e) => setFormData({ ...formData, tripPrice: e.target.value })}
+                      />
+                    </div>
+
+                    <div className="mb-3">
+                      <label className="form-label fw-bold">Departure Status</label>
+                      <select
+                        className="form-select"
+                        value={formData.status}
+                        onChange={(e) => setFormData({ ...formData, status: e.target.value })}
                       >
-                        <i className="bi bi-arrow-repeat" /> Change Coordinator
-                      </button>
+                        <option value="OPEN">OPEN (Accepting Bookings)</option>
+                        <option value="FAST_FILLING">FAST FILLING (Few Seats Left)</option>
+                        <option value="FULL">FULL (Sold Out)</option>
+                        <option value="COMPLETED">COMPLETED (Trip Finished)</option>
+                        <option value="CANCELLED">CANCELLED</option>
+                      </select>
                     </div>
 
-                    <div style={{ display: "flex", alignItems: "center", gap: 16, padding: "0.5rem 0" }}>
-                      <div className="coord-avatar-circle" style={{ width: "54px", height: "54px", fontSize: "1.2rem" }}>
-                        {viewingBooking.tripCoordinator?.name?.slice(0, 2).toUpperCase() || "RS"}
-                      </div>
-                      <div>
-                        <h4 style={{ margin: "0 0 4px 0", fontSize: "1.05rem", fontWeight: 800 }}>
-                          {viewingBooking.tripCoordinator?.name || "Not Assigned"}
-                        </h4>
-                        <p style={{ margin: 0, fontSize: "0.85rem", color: "#64748b" }}>
-                          <i className="bi bi-telephone-fill" style={{ color: "#e11d48", marginRight: "6px" }} />
-                          {viewingBooking.tripCoordinator?.phone} • {viewingBooking.tripCoordinator?.email}
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="detail-section-card">
-                    <div className="detail-section-header">
-                      <h4><i className="bi bi-shield-check" /> Coordinator Responsibilities</h4>
-                    </div>
-                    <ul style={{ fontSize: "0.825rem", color: "#475569", lineHeight: 1.6, paddingLeft: "1.2rem", margin: 0 }}>
-                      <li>Connect with customer 24 hours prior to travel date to confirm reporting time.</li>
-                      <li>Verify government photo IDs and hand over physical trip welcome kit.</li>
-                      <li>Handle hotel/campsite check-ins, local permits, and high-altitude emergency protocols.</li>
-                      <li>Available 24x7 during the travel window for any customer assistance.</li>
-                    </ul>
-                  </div>
-                </div>
-              )}
-
-              {/* Tab 4: Internal Notes */}
-              {activeModalTab === "notes" && (
-                <div className="notes-container">
-                  <div className="notes-timeline">
-                    {viewingBooking.internalNotes?.map((n) => (
-                      <div key={n.id} className="note-bubble">
-                        <div className="note-bubble-header">
-                          <span className="note-author">{n.author}</span>
-                          <span className="note-time">{n.timestamp}</span>
-                        </div>
-                        <p className="note-text">{n.text}</p>
-                      </div>
-                    ))}
-                  </div>
-
-                  <div className="add-note-box">
-                    <input
-                      type="text"
-                      className="add-note-input"
-                      placeholder="Add an internal note for this booking (e.g. customer dietary preferences, luggage alerts)..."
-                      value={newNoteText}
-                      onChange={(e) => setNewNoteText(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") handleAddInternalNote(viewingBooking.id);
-                      }}
-                    />
-                    <button
-                      type="button"
-                      className="btn-primary-red"
-                      onClick={() => handleAddInternalNote(viewingBooking.id)}
-                    >
-                      <i className="bi bi-send-fill" /> Post Note
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            <div className="booking-modal-footer">
-              <button
-                type="button"
-                className="btn-secondary-white"
-                onClick={() => setViewingBooking(null)}
-              >
-                Close
-              </button>
-
-              {viewingBooking.status !== "Confirmed" && (
-                <button
-                  type="button"
-                  className="btn-primary-red"
-                  onClick={() => {
-                    handleConfirmBooking(viewingBooking.id);
-                    setViewingBooking(null);
-                  }}
-                >
-                  <i className="bi bi-check-lg" /> Confirm Booking
-                </button>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* =========================================================
-          MODAL 2: CHANGE STATUS
-         ========================================================= */}
-      {statusChangeBooking && (
-        <div className="booking-modal-overlay" onClick={() => setStatusChangeBooking(null)}>
-          <div className="booking-modal-box small" onClick={(e) => e.stopPropagation()}>
-            <div className="booking-modal-header">
-              <div className="modal-header-title-box">
-                <div className="modal-header-icon">
-                  <i className="bi bi-arrow-repeat" />
-                </div>
-                <div>
-                  <h3>Change Booking Status</h3>
-                  <p>{statusChangeBooking.bookingId} • {statusChangeBooking.customer.name}</p>
-                </div>
-              </div>
-              <button
-                type="button"
-                className="modal-close-icon-btn"
-                onClick={() => setStatusChangeBooking(null)}
-              >
-                <i className="bi bi-x-lg" />
-              </button>
-            </div>
-
-            <form onSubmit={handleStatusChangeSubmit}>
-              <div className="booking-modal-body">
-                <div className="form-group-item">
-                  <label className="form-label-title">Select New Status</label>
-                  <select
-                    className="form-input-field"
-                    value={selectedNewStatus}
-                    onChange={(e) => setSelectedNewStatus(e.target.value)}
-                  >
-                    <option value="Confirmed">Confirmed</option>
-                    <option value="Pending">Pending</option>
-                    <option value="In Progress">In Progress</option>
-                    <option value="Completed">Completed</option>
-                    <option value="Cancelled">Cancelled</option>
-                  </select>
-                </div>
-
-                <div className="form-group-item no-mb">
-                  <label className="form-label-title">Current Status</label>
-                  <span className={`booking-status-badge ${statusChangeBooking.status.toLowerCase().replace(/\s+/g, "-")}`}>
-                    {statusChangeBooking.status}
-                  </span>
-                </div>
-              </div>
-
-              <div className="booking-modal-footer">
-                <button
-                  type="button"
-                  className="btn-secondary-white"
-                  onClick={() => setStatusChangeBooking(null)}
-                >
-                  Cancel
-                </button>
-                <button type="submit" className="btn-primary-red">
-                  Update Status
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* =========================================================
-          MODAL 3: RECORD PAYMENT
-         ========================================================= */}
-      {paymentModalBooking && (
-        <div className="booking-modal-overlay" onClick={() => setPaymentModalBooking(null)}>
-          <div className="booking-modal-box medium" onClick={(e) => e.stopPropagation()}>
-            <div className="booking-modal-header">
-              <div className="modal-header-title-box">
-                <div className="modal-header-icon">
-                  <i className="bi bi-cash-coin" />
-                </div>
-                <div>
-                  <h3>Record Payment</h3>
-                  <p>{paymentModalBooking.bookingId} • {paymentModalBooking.customer.fullName || paymentModalBooking.customer.name}</p>
-                </div>
-              </div>
-              <button
-                type="button"
-                className="modal-close-icon-btn"
-                onClick={() => setPaymentModalBooking(null)}
-              >
-                <i className="bi bi-x-lg" />
-              </button>
-            </div>
-
-            <form onSubmit={handleRecordPaymentSubmit}>
-              <div className="booking-modal-body">
-                <div style={{ background: "#f8fafc", padding: "1rem", borderRadius: "10px", marginBottom: "1.25rem", border: "1px solid #e2e8f0" }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.85rem", marginBottom: "4px" }}>
-                    <span>Total Package Cost:</span>
-                    <strong>{formatINR(paymentModalBooking.amount)}</strong>
-                  </div>
-                  <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.85rem", marginBottom: "4px" }}>
-                    <span>Already Paid:</span>
-                    <span style={{ color: "#059669", fontWeight: 700 }}>{formatINR(paymentModalBooking.amountPaid)}</span>
-                  </div>
-                  <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.9rem" }}>
-                    <span>Remaining Due:</span>
-                    <span style={{ color: "#e11d48", fontWeight: 800 }}>{formatINR(paymentModalBooking.amountBalance)}</span>
-                  </div>
-                </div>
-
-                <div className="form-grid-2">
-                  <div className="form-group-item">
-                    <label className="form-label-title">
-                      Amount to Record (₹) <span className="required-dot">*</span>
-                    </label>
-                    <input
-                      type="number"
-                      className="form-input-field"
-                      required
-                      placeholder="e.g. 15000"
-                      value={paymentFormData.amount}
-                      onChange={(e) => setPaymentFormData({ ...paymentFormData, amount: e.target.value })}
-                    />
-                  </div>
-
-                  <div className="form-group-item">
-                    <label className="form-label-title">Payment Mode</label>
-                    <select
-                      className="form-input-field"
-                      value={paymentFormData.mode}
-                      onChange={(e) => setPaymentFormData({ ...paymentFormData, mode: e.target.value })}
-                    >
-                      <option value="UPI (Google Pay)">UPI (Google Pay)</option>
-                      <option value="UPI (PhonePe)">UPI (PhonePe)</option>
-                      <option value="UPI (Paytm)">UPI (Paytm)</option>
-                      <option value="Credit Card">Credit Card</option>
-                      <option value="Debit Card">Debit Card</option>
-                      <option value="Net Banking">Net Banking</option>
-                      <option value="Cash Deposit">Cash</option>
-                      <option value="Cheque / RTGS">RTGS / NEFT</option>
-                    </select>
-                  </div>
-                </div>
-
-                <div className="form-group-item">
-                  <label className="form-label-title">Transaction Ref / UTR No.</label>
-                  <input
-                    type="text"
-                    className="form-input-field"
-                    placeholder="e.g. UPI/428901239845 or Bank Ref No."
-                    value={paymentFormData.transactionRef}
-                    onChange={(e) => setPaymentFormData({ ...paymentFormData, transactionRef: e.target.value })}
-                  />
-                </div>
-
-                <div className="form-group-item no-mb">
-                  <label className="form-label-title">Payment Notes / Remark</label>
-                  <input
-                    type="text"
-                    className="form-input-field"
-                    placeholder="e.g. Advance paid at counter, balance pending at pickup"
-                    value={paymentFormData.note}
-                    onChange={(e) => setPaymentFormData({ ...paymentFormData, note: e.target.value })}
-                  />
-                </div>
-              </div>
-
-              <div className="booking-modal-footer">
-                <button
-                  type="button"
-                  className="btn-secondary-white"
-                  onClick={() => setPaymentModalBooking(null)}
-                >
-                  Cancel
-                </button>
-                <button type="submit" className="btn-primary-red">
-                  <i className="bi bi-check-circle-fill" /> Record & Update Balance
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* =========================================================
-          MODAL 4: ASSIGN TRIP COORDINATOR
-         ========================================================= */}
-      {coordinatorModalBooking && (
-        <div className="booking-modal-overlay" onClick={() => setCoordinatorModalBooking(null)}>
-          <div className="booking-modal-box medium" onClick={(e) => e.stopPropagation()}>
-            <div className="booking-modal-header">
-              <div className="modal-header-title-box">
-                <div className="modal-header-icon">
-                  <i className="bi bi-person-badge" />
-                </div>
-                <div>
-                  <h3>Assign Trip Coordinator</h3>
-                  <p>Booking: {coordinatorModalBooking.bookingId} • {coordinatorModalBooking.package.name}</p>
-                </div>
-              </div>
-              <button
-                type="button"
-                className="modal-close-icon-btn"
-                onClick={() => setCoordinatorModalBooking(null)}
-              >
-                <i className="bi bi-x-lg" />
-              </button>
-            </div>
-
-            <div className="booking-modal-body">
-              <p style={{ fontSize: "0.85rem", color: "#64748b", marginTop: 0, marginBottom: "1rem" }}>
-                Select an experienced coordinator from the verified team below to lead this departure:
-              </p>
-
-              <div className="coordinator-select-list">
-                {coordinatorPresets.map((coord, idx) => {
-                  const isSelected = selectedCoordinator?.name === coord.name;
-                  return (
-                    <div
-                      key={idx}
-                      className={`coordinator-card-item ${isSelected ? "selected" : ""}`}
-                      onClick={() => setSelectedCoordinator(coord)}
-                    >
-                      <div className="coord-profile-left">
-                        <div className="coord-avatar-circle">
-                          {coord.name.slice(0, 2).toUpperCase()}
-                        </div>
-                        <div>
-                          <strong style={{ color: "#0f172a", fontSize: "0.9rem" }}>{coord.name}</strong>
-                          <div style={{ fontSize: "0.75rem", color: "#64748b" }}>
-                            {coord.phone} • {coord.email}
-                          </div>
-                        </div>
+                    <div className="pt-2 border-top">
+                      <div className="form-check form-switch mb-2">
+                        <input
+                          className="form-check-input"
+                          type="checkbox"
+                          id="isWeekendTripToggle"
+                          checked={formData.isWeekendTrip}
+                          onChange={(e) => setFormData({ ...formData, isWeekendTrip: e.target.checked })}
+                        />
+                        <label className="form-check-label fw-semibold" htmlFor="isWeekendTripToggle">
+                          <i className="bi bi-calendar2-week text-primary me-1" /> Weekend Getaway Trip
+                        </label>
                       </div>
 
-                      <div style={{ display: "flex", alignItems: "center" }}>
-                        {isSelected ? (
-                          <span style={{ color: "#e11d48", fontWeight: 700, fontSize: "0.8rem" }}>
-                            <i className="bi bi-check-circle-fill" /> Selected
-                          </span>
-                        ) : (
-                          <button
-                            type="button"
-                            className="btn-secondary-white btn-xs"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setSelectedCoordinator(coord);
-                            }}
-                          >
-                            Select
-                          </button>
-                        )}
+                      <div className="form-check form-switch">
+                        <input
+                          className="form-check-input"
+                          type="checkbox"
+                          id="isLastMinuteToggle"
+                          checked={formData.isLastMinute}
+                          onChange={(e) => setFormData({ ...formData, isLastMinute: e.target.checked })}
+                        />
+                        <label className="form-check-label fw-semibold" htmlFor="isLastMinuteToggle">
+                          <i className="bi bi-lightning-charge-fill text-warning me-1" /> Last Minute Departure
+                        </label>
                       </div>
                     </div>
-                  );
-                })}
+                  </div>
+                </div>
               </div>
             </div>
 
-            <div className="booking-modal-footer">
-              <button
-                type="button"
-                className="btn-secondary-white"
-                onClick={() => setCoordinatorModalBooking(null)}
-              >
+            {/* Action Buttons Footer */}
+            <div className="d-flex justify-content-end gap-3 p-3 bg-white border rounded-3 shadow-sm">
+              <button type="button" className="btn btn-secondary px-4" onClick={handleBackToList}>
                 Cancel
               </button>
               <button
-                type="button"
-                className="btn-primary-red"
-                disabled={!selectedCoordinator}
-                onClick={() => handleAssignCoordinatorSubmit(selectedCoordinator)}
+                type="submit"
+                className="btn btn-danger px-4"
+                style={{ backgroundColor: "#e11d48", borderColor: "#e11d48" }}
+                disabled={submitting}
               >
-                Confirm Assignment
+                {submitting ? (
+                  <>
+                    <span className="spinner-border spinner-border-sm me-2"></span>
+                    Saving Departure...
+                  </>
+                ) : editingBooking ? (
+                  "Save Changes"
+                ) : (
+                  "Schedule Package Departure"
+                )}
               </button>
+            </div>
+          </form>
+        </div>
+      ) : (
+        /* =========================================================
+            PAGE 2: DEPARTURES / BOOKINGS LIST VIEW
+            ========================================================= */
+        <>
+          {/* Header Row */}
+          <div className="bookings-header-row">
+            <div className="bookings-header-left">
+              <h1 className="bookings-header-title">
+                Package Bookings & Scheduled Trips
+                <span className="title-badge">{bookings.length} Live Departures</span>
+              </h1>
+              <p className="bookings-header-subtitle">
+                Manage scheduled package departures, captains, vehicles, and real-time seat inventory.
+              </p>
+            </div>
+            <div className="bookings-header-actions">
+              <button
+                className="btn btn-outline-secondary d-flex align-items-center gap-2"
+                onClick={() => {
+                  loadBookings();
+                  loadPackages();
+                  triggerToast("Refreshing departures from backend...");
+                }}
+              >
+                <i className="bi bi-arrow-clockwise"></i> Refresh
+              </button>
+              <button
+                className="btn-rs-gradient"
+                onClick={handleOpenCreatePage}
+              >
+                <i className="bi bi-calendar-plus-fill"></i> Schedule Package Departure
+              </button>
+            </div>
+          </div>
+
+          {/* KPI Cards Grid */}
+          <div className="bookings-stats-grid">
+            <div className="booking-stat-card">
+              <div className="booking-stat-icon-box icon-box-blue">
+                <i className="bi bi-bus-front"></i>
+              </div>
+              <div className="booking-stat-content">
+                <span className="booking-stat-label">Total Departures</span>
+                <span className="booking-stat-value">{kpiStats.totalDepartures}</span>
+                <span className="booking-stat-meta">Live in database</span>
+              </div>
+            </div>
+
+            <div className="booking-stat-card">
+              <div className="booking-stat-icon-box icon-box-green">
+                <i className="bi bi-speedometer2"></i>
+              </div>
+              <div className="booking-stat-content">
+                <span className="booking-stat-label">Active / Open Trips</span>
+                <span className="booking-stat-value">{kpiStats.openTrips}</span>
+                <span className="booking-stat-meta">Accepting seat reservations</span>
+              </div>
+            </div>
+
+            <div className="booking-stat-card">
+              <div className="booking-stat-icon-box icon-box-rose">
+                <i className="bi bi-people-fill"></i>
+              </div>
+              <div className="booking-stat-content">
+                <span className="booking-stat-label">Seats Booked / Total</span>
+                <span className="booking-stat-value">
+                  {kpiStats.totalBookedSeats} / {kpiStats.totalSeats}
+                </span>
+                <span className="booking-stat-meta">{kpiStats.occupancyPercent}% Fleet occupancy</span>
+              </div>
+            </div>
+
+            <div className="booking-stat-card">
+              <div className="booking-stat-icon-box icon-box-amber">
+                <i className="bi bi-calendar-week"></i>
+              </div>
+              <div className="booking-stat-content">
+                <span className="booking-stat-label">Weekend Getaways</span>
+                <span className="booking-stat-value">{kpiStats.weekendTrips}</span>
+                <span className="booking-stat-meta">Special departures</span>
+              </div>
+            </div>
+          </div>
+
+          {/* Filter & Toolbar Bar */}
+          <div className="bookings-toolbar-wrapper">
+            <div className="bookings-toolbar-top">
+              {/* Status Tabs */}
+              <div className="bookings-status-tabs">
+                {["All", "OPEN", "FAST_FILLING", "FULL", "COMPLETED", "CANCELLED"].map((st) => (
+                  <button
+                    key={st}
+                    className={`booking-tab-btn ${statusFilter === st ? "active" : ""}`}
+                    onClick={() => {
+                      setStatusFilter(st);
+                      setCurrentPage(1);
+                    }}
+                  >
+                    {st === "All" ? "All Status" : statusDisplayLabels[st] || st}
+                    <span className="booking-tab-badge">
+                      {st === "All" ? bookings.length : bookings.filter((b) => b.status === st).length}
+                    </span>
+                  </button>
+                ))}
+              </div>
+
+              {/* Trip Type Tabs */}
+              <div className="d-flex align-items-center gap-2">
+                <button
+                  className={`btn btn-sm ${tripTypeFilter === "All" ? "btn-dark" : "btn-light border"}`}
+                  onClick={() => {
+                    setTripTypeFilter("All");
+                    setCurrentPage(1);
+                  }}
+                >
+                  All Types
+                </button>
+                <button
+                  className={`btn btn-sm ${tripTypeFilter === "Weekend" ? "btn-dark" : "btn-light border"}`}
+                  onClick={() => {
+                    setTripTypeFilter("Weekend");
+                    setCurrentPage(1);
+                  }}
+                >
+                  <i className="bi bi-calendar2-week me-1" /> Weekend Trips
+                </button>
+                <button
+                  className={`btn btn-sm ${tripTypeFilter === "LastMinute" ? "btn-dark" : "btn-light border"}`}
+                  onClick={() => {
+                    setTripTypeFilter("LastMinute");
+                    setCurrentPage(1);
+                  }}
+                >
+                  <i className="bi bi-lightning-charge-fill text-warning me-1" /> Last Minute
+                </button>
+              </div>
+            </div>
+
+            {/* Search & Package Dropdown Filter */}
+            <div className="bookings-toolbar-bottom">
+              <div className="bookings-search-box">
+                <i className="bi bi-search bookings-search-icon"></i>
+                <input
+                  type="text"
+                  className="bookings-search-input"
+                  placeholder="Search by package, captain, vehicle, or route..."
+                  value={localSearch}
+                  onChange={(e) => {
+                    setLocalSearch(e.target.value);
+                    setCurrentPage(1);
+                  }}
+                />
+                {localSearch && (
+                  <button
+                    className="btn btn-sm btn-link text-muted position-absolute end-0 me-2"
+                    style={{ textDecoration: "none" }}
+                    onClick={() => setLocalSearch("")}
+                  >
+                    <i className="bi bi-x-lg" />
+                  </button>
+                )}
+              </div>
+
+              <select
+                className="bookings-filter-select"
+                value={selectedPackageFilter}
+                onChange={(e) => {
+                  setSelectedPackageFilter(e.target.value);
+                  setCurrentPage(1);
+                }}
+              >
+                <option value="All">All Packages ({packages.length})</option>
+                {packages.map((pkg) => (
+                  <option key={pkg.id} value={pkg.id}>
+                    {pkg.packageName} ({pkg.toPlace || pkg.state})
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {/* Table Card */}
+          <div className="bookings-table-card">
+            {loading ? (
+              <div className="text-center py-5">
+                <div className="spinner-border text-danger" role="status">
+                  <span className="visually-hidden">Loading departures...</span>
+                </div>
+                <p className="text-muted mt-3 mb-0">Connecting to database and fetching package bookings...</p>
+              </div>
+            ) : error ? (
+              <div className="alert alert-danger m-4 d-flex align-items-center justify-content-between">
+                <div className="d-flex align-items-center gap-2">
+                  <i className="bi bi-exclamation-triangle-fill fs-4"></i>
+                  <div>
+                    <strong>Error loading bookings:</strong> {error}
+                  </div>
+                </div>
+                <button className="btn btn-sm btn-outline-danger" onClick={loadBookings}>
+                  Retry
+                </button>
+              </div>
+            ) : filteredBookings.length === 0 ? (
+              <div className="text-center py-5">
+                <i className="bi bi-inbox text-muted fs-1 mb-2 d-block"></i>
+                <h5 className="fw-bold">No Scheduled Departures Found</h5>
+                <p className="text-muted mb-3">No package departures match your selected filters or search query.</p>
+                <button className="btn btn-danger btn-sm" onClick={handleOpenCreatePage}>
+                  <i className="bi bi-calendar-plus-fill me-1"></i> Schedule Departure Now
+                </button>
+              </div>
+            ) : (
+              <>
+                <div className="bookings-table-wrapper">
+                  <table className="bookings-table">
+                    <thead>
+                      <tr>
+                        <th>Trip ID</th>
+                        <th>Package Details</th>
+                        <th>Departure & Route</th>
+                        <th>Arrival & Destination</th>
+                        <th>Captain & Vehicle</th>
+                        <th>Seats Inventory</th>
+                        <th>Price</th>
+                        <th>Status</th>
+                        <th className="text-end">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {paginatedBookings.map((b) => {
+                        const availableSeats = (b.totalSeats || 0) - (b.bookedSeats || 0);
+                        const seatPercent = b.totalSeats > 0 ? Math.round((b.bookedSeats / b.totalSeats) * 100) : 0;
+                        const pkg = b.package || {};
+
+                        return (
+                          <tr key={b.id}>
+                            {/* Trip ID */}
+                            <td>
+                              <span className="booking-id-tag">#{b.id}</span>
+                              <div className="d-flex gap-1 mt-1">
+                                {b.isWeekendTrip && (
+                                  <span className="badge bg-purple text-dark border" style={{ fontSize: "0.65rem" }}>
+                                    Weekend
+                                  </span>
+                                )}
+                                {b.isLastMinute && (
+                                  <span className="badge bg-warning text-dark border" style={{ fontSize: "0.65rem" }}>
+                                    Last-Min
+                                  </span>
+                                )}
+                              </div>
+                            </td>
+
+                            {/* Package */}
+                            <td>
+                              <div className="fw-bold text-dark">{pkg.packageName || `Package #${b.packageId}`}</div>
+                              <div className="text-muted small">
+                                <i className="bi bi-geo-alt me-1"></i>
+                                {pkg.fromPlace || "Origin"} → {pkg.toPlace || "Destination"}
+                              </div>
+                              <div className="text-secondary" style={{ fontSize: "0.75rem" }}>
+                                {pkg.totalDays ? `${pkg.totalDays}D / ${pkg.totalNights}N` : "Standard Duration"}
+                              </div>
+                            </td>
+
+                            {/* Departure */}
+                            <td>
+                              <div className="fw-semibold text-primary">{formatDateTime(b.departureTime)}</div>
+                              <div className="text-muted small">
+                                <i className="bi bi-pin-map-fill me-1 text-danger"></i>
+                                {b.departurePlace}
+                              </div>
+                            </td>
+
+                            {/* Arrival */}
+                            <td>
+                              <div className="fw-semibold text-success">{formatDateTime(b.arrivalTime)}</div>
+                              <div className="text-muted small">
+                                <i className="bi bi-geo-fill me-1 text-success"></i>
+                                {b.arrivalPlace}
+                              </div>
+                            </td>
+
+                            {/* Captain & Vehicle */}
+                            <td>
+                              <div className="fw-bold text-dark">
+                                <i className="bi bi-person-badge me-1 text-primary"></i>
+                                {b.captianName}
+                              </div>
+                              <div className="text-muted small">
+                                <i className="bi bi-truck me-1"></i>
+                                {b.vehicleName} ({b.vehicleNumber})
+                              </div>
+                            </td>
+
+                            {/* Seats */}
+                            <td style={{ minWidth: "140px" }}>
+                              <div className="d-flex justify-content-between small fw-bold mb-1">
+                                <span>{b.bookedSeats} booked</span>
+                                <span className="text-muted">{availableSeats} left</span>
+                              </div>
+                              <div className="progress" style={{ height: "6px" }}>
+                                <div
+                                  className={`progress-bar ${
+                                    seatPercent >= 100
+                                      ? "bg-danger"
+                                      : seatPercent >= 75
+                                      ? "bg-warning"
+                                      : "bg-success"
+                                  }`}
+                                  style={{ width: `${Math.min(seatPercent, 100)}%` }}
+                                ></div>
+                              </div>
+                              <div className="text-muted mt-1" style={{ fontSize: "0.7rem" }}>
+                                Total: {b.totalSeats} seats
+                              </div>
+                            </td>
+
+                            {/* Price */}
+                            <td>
+                              <div className="fw-bold text-dark">
+                                ₹{(b.tripPrice ?? pkg.prices ?? 0).toLocaleString("en-IN")}
+                              </div>
+                              <div className="text-muted" style={{ fontSize: "0.7rem" }}>
+                                per traveller
+                              </div>
+                            </td>
+
+                            {/* Status */}
+                            <td>
+                              <div className="dropdown">
+                                <button
+                                  className={`badge border-0 dropdown-toggle ${
+                                    statusBadgeClasses[b.status] || "bg-secondary"
+                                  }`}
+                                  type="button"
+                                  data-bs-toggle="dropdown"
+                                  style={{ cursor: "pointer", padding: "6px 10px" }}
+                                >
+                                  {statusDisplayLabels[b.status] || b.status}
+                                </button>
+                                <ul className="dropdown-menu shadow-sm">
+                                  {["OPEN", "FAST_FILLING", "FULL", "COMPLETED", "CANCELLED"].map((st) => (
+                                    <li key={st}>
+                                      <button
+                                        className="dropdown-item small"
+                                        onClick={() => handleQuickStatusChange(b.id, st)}
+                                      >
+                                        Mark as {statusDisplayLabels[st] || st}
+                                      </button>
+                                    </li>
+                                  ))}
+                                </ul>
+                              </div>
+                            </td>
+
+                            {/* Actions */}
+                            <td className="text-end">
+                              <div className="btn-group btn-group-sm">
+                                <button
+                                  className="btn btn-outline-secondary"
+                                  title="View Departure Details"
+                                  onClick={() => setViewingBooking(b)}
+                                >
+                                  <i className="bi bi-eye"></i>
+                                </button>
+                                <button
+                                  className="btn btn-outline-primary"
+                                  title="Edit Departure Page"
+                                  onClick={() => handleOpenEditPage(b)}
+                                >
+                                  <i className="bi bi-pencil"></i>
+                                </button>
+                                <button
+                                  className="btn btn-outline-danger"
+                                  title="Delete Departure"
+                                  onClick={() => setDeleteModalBooking(b)}
+                                >
+                                  <i className="bi bi-trash"></i>
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Pagination Controls */}
+                <div className="d-flex align-items-center justify-content-between p-3 border-top flex-wrap gap-2">
+                  <span className="text-muted small">
+                    Showing {Math.min(filteredBookings.length, (currentPage - 1) * itemsPerPage + 1)} to{" "}
+                    {Math.min(filteredBookings.length, currentPage * itemsPerPage)} of {filteredBookings.length}{" "}
+                    departures
+                  </span>
+
+                  <div className="d-flex gap-1">
+                    <button
+                      className="btn btn-sm btn-outline-secondary"
+                      disabled={currentPage <= 1}
+                      onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                    >
+                      Previous
+                    </button>
+                    {Array.from({ length: totalPages }, (_, i) => i + 1).map((p) => (
+                      <button
+                        key={p}
+                        className={`btn btn-sm ${p === currentPage ? "btn-danger" : "btn-outline-secondary"}`}
+                        style={p === currentPage ? { backgroundColor: "#e11d48", borderColor: "#e11d48" } : {}}
+                        onClick={() => setCurrentPage(p)}
+                      >
+                        {p}
+                      </button>
+                    ))}
+                    <button
+                      className="btn btn-sm btn-outline-secondary"
+                      disabled={currentPage >= totalPages}
+                      onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                    >
+                      Next
+                    </button>
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+        </>
+      )}
+
+      {/* =========================================================
+          VIEW DEPARTURE DETAILS MODAL
+          ========================================================= */}
+      {viewingBooking && (
+        <div className="modal fade show d-block" tabIndex="-1" style={{ backgroundColor: "rgba(0,0,0,0.5)" }}>
+          <div className="modal-dialog modal-dialog-centered">
+            <div className="modal-content border-0 shadow-lg">
+              <div className="modal-header bg-dark text-white">
+                <h5 className="modal-title fw-bold">Departure #{viewingBooking.id} Details</h5>
+                <button
+                  type="button"
+                  className="btn-close btn-close-white"
+                  onClick={() => setViewingBooking(null)}
+                ></button>
+              </div>
+              <div className="modal-body p-4">
+                <div className="d-flex align-items-center justify-content-between mb-3 border-bottom pb-2">
+                  <h6 className="fw-bold mb-0 text-danger fs-5">
+                    {viewingBooking.package?.packageName || `Package #${viewingBooking.packageId}`}
+                  </h6>
+                  <span className={`badge ${statusBadgeClasses[viewingBooking.status] || "bg-secondary"}`}>
+                    {statusDisplayLabels[viewingBooking.status] || viewingBooking.status}
+                  </span>
+                </div>
+
+                <div className="mb-3">
+                  <div className="text-muted small">Route & Destination:</div>
+                  <div className="fw-semibold">
+                    {viewingBooking.package?.fromPlace || "Origin"} → {viewingBooking.package?.toPlace || "Destination"}
+                  </div>
+                </div>
+
+                <div className="row g-2 mb-3">
+                  <div className="col-6">
+                    <div className="p-2 border rounded bg-light">
+                      <div className="text-muted small">Departure:</div>
+                      <div className="fw-bold small">{formatDateTime(viewingBooking.departureTime)}</div>
+                      <div className="text-secondary small">{viewingBooking.departurePlace}</div>
+                    </div>
+                  </div>
+                  <div className="col-6">
+                    <div className="p-2 border rounded bg-light">
+                      <div className="text-muted small">Arrival:</div>
+                      <div className="fw-bold small">{formatDateTime(viewingBooking.arrivalTime)}</div>
+                      <div className="text-secondary small">{viewingBooking.arrivalPlace}</div>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="row g-2 mb-3">
+                  <div className="col-6">
+                    <div className="text-muted small">Captain:</div>
+                    <div className="fw-semibold">{viewingBooking.captianName}</div>
+                  </div>
+                  <div className="col-6">
+                    <div className="text-muted small">Vehicle:</div>
+                    <div className="fw-semibold">
+                      {viewingBooking.vehicleName} ({viewingBooking.vehicleNumber})
+                    </div>
+                  </div>
+                </div>
+
+                <div className="row g-2 mb-3">
+                  <div className="col-6">
+                    <div className="text-muted small">Seats Booked:</div>
+                    <div className="fw-semibold">
+                      {viewingBooking.bookedSeats} / {viewingBooking.totalSeats} seats
+                    </div>
+                  </div>
+                  <div className="col-6">
+                    <div className="text-muted small">Trip Price:</div>
+                    <div className="fw-semibold text-success">
+                      ₹{(viewingBooking.tripPrice ?? viewingBooking.package?.prices ?? 0).toLocaleString("en-IN")}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="d-flex gap-2 mt-3">
+                  {viewingBooking.isWeekendTrip && (
+                    <span className="badge bg-purple text-dark border">Weekend Trip</span>
+                  )}
+                  {viewingBooking.isLastMinute && (
+                    <span className="badge bg-warning text-dark border">Last Minute Trip</span>
+                  )}
+                </div>
+              </div>
+              <div className="modal-footer">
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => setViewingBooking(null)}
+                >
+                  Close
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={() => {
+                    const target = viewingBooking;
+                    setViewingBooking(null);
+                    handleOpenEditPage(target);
+                  }}
+                >
+                  Edit Departure Page
+                </button>
+              </div>
             </div>
           </div>
         </div>
       )}
 
       {/* =========================================================
-          MODAL 5: ADD INTERNAL NOTES QUICK MODAL
-         ========================================================= */}
-      {notesModalBooking && (
-        <div className="booking-modal-overlay" onClick={() => setNotesModalBooking(null)}>
-          <div className="booking-modal-box medium" onClick={(e) => e.stopPropagation()}>
-            <div className="booking-modal-header">
-              <div className="modal-header-title-box">
-                <div className="modal-header-icon">
-                  <i className="bi bi-chat-left-text" />
-                </div>
-                <div>
-                  <h3>Internal Notes: {notesModalBooking.bookingId}</h3>
-                  <p>Customer: {notesModalBooking.customer.fullName || notesModalBooking.customer.name}</p>
-                </div>
-              </div>
-              <button
-                type="button"
-                className="modal-close-icon-btn"
-                onClick={() => setNotesModalBooking(null)}
-              >
-                <i className="bi bi-x-lg" />
-              </button>
-            </div>
-
-            <div className="booking-modal-body">
-              <div className="notes-container">
-                <div className="notes-timeline" style={{ maxHeight: "280px" }}>
-                  {notesModalBooking.internalNotes?.length > 0 ? (
-                    notesModalBooking.internalNotes.map((n) => (
-                      <div key={n.id} className="note-bubble">
-                        <div className="note-bubble-header">
-                          <span className="note-author">{n.author}</span>
-                          <span className="note-time">{n.timestamp}</span>
-                        </div>
-                        <p className="note-text">{n.text}</p>
-                      </div>
-                    ))
-                  ) : (
-                    <p style={{ color: "#94a3b8", fontSize: "0.85rem", fontStyle: "italic" }}>
-                      No internal notes recorded yet.
-                    </p>
-                  )}
-                </div>
-
-                <div className="add-note-box">
-                  <input
-                    type="text"
-                    className="add-note-input"
-                    placeholder="Type note and hit enter (e.g. GST billing details, emergency contact)..."
-                    value={newNoteText}
-                    onChange={(e) => setNewNoteText(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") handleAddInternalNote(notesModalBooking.id);
-                    }}
-                  />
+          DELETE CONFIRMATION MODAL
+          ========================================================= */}
+      {deleteModalBooking && (
+        <div className="modal fade show d-block" tabIndex="-1" style={{ backgroundColor: "rgba(0,0,0,0.5)" }}>
+          <div className="modal-dialog modal-dialog-centered modal-sm">
+            <div className="modal-content border-0 shadow-lg text-center p-3">
+              <div className="modal-body">
+                <i className="bi bi-exclamation-triangle-fill text-danger fs-1 mb-2 d-block"></i>
+                <h5 className="fw-bold">Delete Departure?</h5>
+                <p className="text-muted small mb-3">
+                  Are you sure you want to delete departure #{deleteModalBooking.id} (
+                  {deleteModalBooking.package?.packageName || "Package Trip"})? This action cannot be undone.
+                </p>
+                <div className="d-flex justify-content-center gap-2">
                   <button
-                    type="button"
-                    className="btn-primary-red"
-                    onClick={() => handleAddInternalNote(notesModalBooking.id)}
+                    className="btn btn-sm btn-light border"
+                    onClick={() => setDeleteModalBooking(null)}
                   >
-                    Post
+                    Cancel
+                  </button>
+                  <button className="btn btn-sm btn-danger" onClick={handleDeleteBooking}>
+                    Yes, Delete
                   </button>
                 </div>
               </div>
             </div>
-
-            <div className="booking-modal-footer">
-              <button
-                type="button"
-                className="btn-secondary-white"
-                onClick={() => setNotesModalBooking(null)}
-              >
-                Done
-              </button>
-            </div>
           </div>
-        </div>
-      )}
-
-      {/* =========================================================
-          MODAL 6: GENERATE & PRINT INVOICE
-         ========================================================= */}
-      {invoiceModalBooking && (
-        <div className="booking-modal-overlay" onClick={() => setInvoiceModalBooking(null)}>
-          <div className="booking-modal-box large" onClick={(e) => e.stopPropagation()}>
-            <div className="booking-modal-header">
-              <div className="modal-header-title-box">
-                <div className="modal-header-icon">
-                  <i className="bi bi-receipt-cutoff" />
-                </div>
-                <div>
-                  <h3>Tax Invoice Preview</h3>
-                  <p>Invoice Ref: {invoiceModalBooking.invoice?.invoiceNumber || "INV-2026-DRAFT"}</p>
-                </div>
-              </div>
-              <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                <button
-                  type="button"
-                  className="btn-primary-red btn-xs"
-                  onClick={handlePrint}
-                >
-                  <i className="bi bi-printer-fill" /> Print / Save PDF
-                </button>
-                <button
-                  type="button"
-                  className="modal-close-icon-btn"
-                  onClick={() => setInvoiceModalBooking(null)}
-                >
-                  <i className="bi bi-x-lg" />
-                </button>
-              </div>
-            </div>
-
-            <div className="booking-modal-body" style={{ background: "#f8fafc" }}>
-              <div className="invoice-sheet-container">
-                {/* Invoice Header */}
-                <div className="invoice-header-banner">
-                  <div className="invoice-brand-col">
-                    <h2>RS HOLIDAYS PVT. LTD.</h2>
-                    <p>
-                      Tower B, DLF Cyber City, Phase III, Gurugram, Haryana - 122002<br />
-                      GSTIN: <strong>07AAAAA0000A1Z5</strong> | PAN: <strong>AABCR1234F</strong><br />
-                      Contact: +91 98765 00000 | Email: bookings@rsholidays.com
-                    </p>
-                  </div>
-                  <div className="invoice-meta-col">
-                    <h3>TAX INVOICE</h3>
-                    <p><strong>Invoice No:</strong> {invoiceModalBooking.invoice?.invoiceNumber || "INV-2026-1025"}</p>
-                    <p><strong>Date:</strong> {invoiceModalBooking.invoice?.invoiceDate || "28 Sep 2026"}</p>
-                    <p><strong>Booking Ref:</strong> {invoiceModalBooking.bookingId}</p>
-                  </div>
-                </div>
-
-                {/* Billed To / Package Grid */}
-                <div className="invoice-bill-to-grid">
-                  <div>
-                    <h5 style={{ margin: "0 0 6px 0", fontSize: "0.8rem", color: "#64748b", textTransform: "uppercase" }}>
-                      Billed To (Customer):
-                    </h5>
-                    <strong style={{ fontSize: "0.95rem", color: "#0f172a" }}>
-                      {invoiceModalBooking.customer.fullName || invoiceModalBooking.customer.name}
-                    </strong>
-                    <p style={{ margin: "4px 0 0 0", fontSize: "0.825rem", color: "#475569" }}>
-                      Phone: {invoiceModalBooking.customer.phone}<br />
-                      Email: {invoiceModalBooking.customer.email}<br />
-                      City: {invoiceModalBooking.customer.city}
-                    </p>
-                  </div>
-
-                  <div>
-                    <h5 style={{ margin: "0 0 6px 0", fontSize: "0.8rem", color: "#64748b", textTransform: "uppercase" }}>
-                      Tour & Departure Details:
-                    </h5>
-                    <strong style={{ fontSize: "0.95rem", color: "#0f172a" }}>
-                      {invoiceModalBooking.package.fullName || invoiceModalBooking.package.name}
-                    </strong>
-                    <p style={{ margin: "4px 0 0 0", fontSize: "0.825rem", color: "#475569" }}>
-                      Travel Date: {invoiceModalBooking.travelDate} ({invoiceModalBooking.package.duration})<br />
-                      Pickup: {invoiceModalBooking.package.pickupLocation}<br />
-                      Travellers Count: {invoiceModalBooking.travellers}
-                    </p>
-                  </div>
-                </div>
-
-                {/* Itemized Table */}
-                <table className="invoice-items-table">
-                  <thead>
-                    <tr>
-                      <th>#</th>
-                      <th>Service Description</th>
-                      <th>SAC Code</th>
-                      <th>Qty</th>
-                      <th>Rate</th>
-                      <th style={{ textAlign: "right" }}>Amount (INR)</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr>
-                      <td>1</td>
-                      <td>
-                        <strong>{invoiceModalBooking.package.fullName || invoiceModalBooking.package.name}</strong>
-                        <div style={{ fontSize: "0.75rem", color: "#64748b" }}>
-                          Tour package accommodation, transportation, coordinator assistance, and scheduled meals
-                        </div>
-                      </td>
-                      <td>998555</td>
-                      <td>{invoiceModalBooking.travellers}</td>
-                      <td>{formatINR(Math.round(invoiceModalBooking.amount / invoiceModalBooking.travellers))}</td>
-                      <td style={{ textAlign: "right", fontWeight: 700 }}>
-                        {formatINR(invoiceModalBooking.amount)}
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
-
-                {/* Total Summary Breakdown */}
-                <div className="invoice-total-summary">
-                  <div className="invoice-summary-box">
-                    <div className="summary-calc-row">
-                      <span>Taxable Value:</span>
-                      <span>{formatINR(Math.round(invoiceModalBooking.amount / 1.05))}</span>
-                    </div>
-                    <div className="summary-calc-row">
-                      <span>Integrated GST (IGST 5%):</span>
-                      <span>{formatINR(Math.round(invoiceModalBooking.amount - invoiceModalBooking.amount / 1.05))}</span>
-                    </div>
-                    <div className="summary-calc-row grand-total">
-                      <span>Total Invoice Value:</span>
-                      <span>{formatINR(invoiceModalBooking.amount)}</span>
-                    </div>
-                    <div className="summary-calc-row" style={{ color: "#059669", fontWeight: 700 }}>
-                      <span>Amount Received:</span>
-                      <span>{formatINR(invoiceModalBooking.amountPaid)}</span>
-                    </div>
-                    {invoiceModalBooking.amountBalance > 0 && (
-                      <div className="summary-calc-row" style={{ color: "#dc2626", fontWeight: 700 }}>
-                        <span>Balance Due:</span>
-                        <span>{formatINR(invoiceModalBooking.amountBalance)}</span>
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                {/* Authorized Signatory */}
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", borderTop: "1px solid #e2e8f0", paddingTop: "1rem" }}>
-                  <div style={{ fontSize: "0.75rem", color: "#64748b" }}>
-                    * This is a computer-generated tax invoice and is valid without physical signature.
-                  </div>
-                  <div style={{ textAlign: "center" }}>
-                    <div style={{ fontFamily: "cursive", fontSize: "1.1rem", color: "#e11d48", marginBottom: "4px" }}>
-                      RS Holidays Authorized
-                    </div>
-                    <span style={{ fontSize: "0.75rem", fontWeight: 700, color: "#0f172a" }}>
-                      Authorized Signatory
-                    </span>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div className="booking-modal-footer">
-              <button
-                type="button"
-                className="btn-secondary-white"
-                onClick={() => setInvoiceModalBooking(null)}
-              >
-                Close
-              </button>
-              <button
-                type="button"
-                className="btn-primary-red"
-                onClick={handlePrint}
-              >
-                <i className="bi bi-printer-fill" /> Print Invoice
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* =========================================================
-          MODAL 7: DOWNLOAD / PREVIEW TRAVEL VOUCHER
-         ========================================================= */}
-      {voucherModalBooking && (
-        <div className="booking-modal-overlay" onClick={() => setVoucherModalBooking(null)}>
-          <div className="booking-modal-box large" onClick={(e) => e.stopPropagation()}>
-            <div className="booking-modal-header">
-              <div className="modal-header-title-box">
-                <div className="modal-header-icon">
-                  <i className="bi bi-ticket-perforated-fill" />
-                </div>
-                <div>
-                  <h3>Official Travel Voucher</h3>
-                  <p>Voucher Ref: {voucherModalBooking.voucher?.voucherNumber || "VCH-LDK-1025"}</p>
-                </div>
-              </div>
-              <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                <button
-                  type="button"
-                  className="btn-primary-red btn-xs"
-                  onClick={handlePrint}
-                >
-                  <i className="bi bi-download" /> Download Voucher PDF
-                </button>
-                <button
-                  type="button"
-                  className="modal-close-icon-btn"
-                  onClick={() => setVoucherModalBooking(null)}
-                >
-                  <i className="bi bi-x-lg" />
-                </button>
-              </div>
-            </div>
-
-            <div className="booking-modal-body" style={{ background: "#f8fafc" }}>
-              <div className="voucher-sheet-container">
-                <div className="voucher-watermark">CONFIRMED VOUCHER</div>
-
-                {/* Voucher Header */}
-                <div className="voucher-header-bar">
-                  <div>
-                    <h2 style={{ margin: 0, color: "#e11d48", fontWeight: 900, fontSize: "1.4rem" }}>
-                      RS HOLIDAYS BOARDING PASS
-                    </h2>
-                    <span style={{ fontSize: "0.8rem", color: "#64748b" }}>
-                      Official Tour Reservation & Check-in Pass
-                    </span>
-                  </div>
-
-                  <div style={{ textAlign: "right" }}>
-                    <span className="booking-id-tag" style={{ fontSize: "0.95rem" }}>
-                      {voucherModalBooking.bookingId}
-                    </span>
-                    <div style={{ fontSize: "0.75rem", color: "#059669", fontWeight: 700, marginTop: "4px" }}>
-                      STATUS: CONFIRMED
-                    </div>
-                  </div>
-                </div>
-
-                {/* Voucher Hero Card */}
-                <div className="voucher-trip-card">
-                  <div>
-                    <span style={{ fontSize: "0.75rem", textTransform: "uppercase", color: "#cbd5e1", letterSpacing: "0.05em" }}>
-                      Expedition / Tour Package
-                    </span>
-                    <h3 style={{ margin: "2px 0 6px 0", fontSize: "1.4rem" }}>
-                      {voucherModalBooking.package.fullName || voucherModalBooking.package.name}
-                    </h3>
-                    <p style={{ margin: 0, fontSize: "0.85rem", color: "#94a3b8" }}>
-                      Destination: {voucherModalBooking.package.destination} • Duration: {voucherModalBooking.package.duration}
-                    </p>
-                  </div>
-
-                  <div className="voucher-qr-box">
-                    <i className="bi bi-qr-code" style={{ fontSize: "3rem", color: "#0f172a" }} />
-                    <span style={{ fontSize: "0.6rem", color: "#64748b", fontWeight: 700 }}>
-                      SCAN TO VERIFY
-                    </span>
-                  </div>
-                </div>
-
-                {/* Key Details Grid */}
-                <div className="detail-grid-2">
-                  <div className="detail-section-card">
-                    <div className="detail-section-header">
-                      <h4><i className="bi bi-clock-history" /> Departure & Reporting</h4>
-                    </div>
-                    <div className="detail-info-row">
-                      <span className="detail-info-label">Travel Date</span>
-                      <span className="detail-info-val">{voucherModalBooking.travelDate}</span>
-                    </div>
-                    <div className="detail-info-row">
-                      <span className="detail-info-label">Reporting Time</span>
-                      <span className="detail-info-val">30 Mins Before Departure</span>
-                    </div>
-                    <div className="detail-info-row">
-                      <span className="detail-info-label">Pickup Point</span>
-                      <span className="detail-info-val">{voucherModalBooking.package.pickupLocation}</span>
-                    </div>
-                  </div>
-
-                  <div className="detail-section-card">
-                    <div className="detail-section-header">
-                      <h4><i className="bi bi-person-badge" /> Trip Coordinator Contact</h4>
-                    </div>
-                    <div className="detail-info-row">
-                      <span className="detail-info-label">Captain / Coordinator</span>
-                      <span className="detail-info-val">{voucherModalBooking.tripCoordinator?.name}</span>
-                    </div>
-                    <div className="detail-info-row">
-                      <span className="detail-info-label">Helpline Phone</span>
-                      <span className="detail-info-val">{voucherModalBooking.tripCoordinator?.phone}</span>
-                    </div>
-                    <div className="detail-info-row">
-                      <span className="detail-info-label">Email Support</span>
-                      <span className="detail-info-val">{voucherModalBooking.tripCoordinator?.email}</span>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Passengers List */}
-                <div className="detail-section-card" style={{ marginTop: "1rem" }}>
-                  <div className="detail-section-header">
-                    <h4><i className="bi bi-people" /> Boarding Travellers List ({voucherModalBooking.travellers} Persons)</h4>
-                  </div>
-                  <div style={{ display: "flex", gap: "1rem", flexWrap: "wrap", fontSize: "0.85rem" }}>
-                    {voucherModalBooking.travellerDetails?.map((t, idx) => (
-                      <div key={idx} style={{ background: "#f8fafc", padding: "6px 12px", borderRadius: "8px", border: "1px solid #e2e8f0" }}>
-                        <strong>{idx + 1}. {t.name}</strong> ({t.age} Yrs, {t.gender}) {t.isLead && <span style={{ color: "#e11d48", fontWeight: 700 }}>(Lead)</span>}
-                      </div>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Important Instructions Box */}
-                <div className="voucher-instructions-box">
-                  <strong>Important Boarding Guidelines:</strong>
-                  <ul style={{ margin: "4px 0 0 0", paddingLeft: "1.2rem" }}>
-                    <li>All travellers must carry original Government Photo ID proof (Aadhaar / Voter ID / Passport).</li>
-                    <li>Please report at {voucherModalBooking.package.pickupLocation} promptly at scheduled reporting time.</li>
-                    <li>For high altitude destinations, drink plenty of water and follow Trip Captain’s acclimatization instructions.</li>
-                  </ul>
-                </div>
-              </div>
-            </div>
-
-            <div className="booking-modal-footer">
-              <button
-                type="button"
-                className="btn-secondary-white"
-                onClick={() => setVoucherModalBooking(null)}
-              >
-                Close
-              </button>
-              <button
-                type="button"
-                className="btn-primary-red"
-                onClick={handlePrint}
-              >
-                <i className="bi bi-printer-fill" /> Print Voucher
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* =========================================================
-          MODAL 8: CANCEL BOOKING CONFIRMATION
-         ========================================================= */}
-      {cancelModalBooking && (
-        <div className="booking-modal-overlay" onClick={() => setCancelModalBooking(null)}>
-          <div className="booking-modal-box small" onClick={(e) => e.stopPropagation()}>
-            <div className="booking-modal-header">
-              <div className="modal-header-title-box">
-                <div className="modal-header-icon" style={{ background: "#fef2f2", color: "#dc2626" }}>
-                  <i className="bi bi-exclamation-triangle" />
-                </div>
-                <div>
-                  <h3>Cancel Booking</h3>
-                  <p>{cancelModalBooking.bookingId} • {cancelModalBooking.customer.name}</p>
-                </div>
-              </div>
-              <button
-                type="button"
-                className="modal-close-icon-btn"
-                onClick={() => setCancelModalBooking(null)}
-              >
-                <i className="bi bi-x-lg" />
-              </button>
-            </div>
-
-            <div className="booking-modal-body">
-              <p style={{ fontSize: "0.85rem", color: "#475569", marginTop: 0 }}>
-                Are you sure you want to cancel this booking? This will update the status to <strong>Cancelled</strong> and record an entry in the internal activity log.
-              </p>
-
-              <div className="form-group-item no-mb">
-                <label className="form-label-title">Cancellation Reason / Customer Remark</label>
-                <input
-                  type="text"
-                  className="form-input-field"
-                  value={cancelReason}
-                  onChange={(e) => setCancelReason(e.target.value)}
-                  placeholder="e.g. Customer requested refund due to emergency"
-                />
-              </div>
-            </div>
-
-            <div className="booking-modal-footer">
-              <button
-                type="button"
-                className="btn-secondary-white"
-                onClick={() => setCancelModalBooking(null)}
-              >
-                Keep Booking
-              </button>
-              <button
-                type="button"
-                className="btn-primary-red"
-                style={{ background: "#dc2626" }}
-                onClick={handleCancelBookingConfirm}
-              >
-                Confirm Cancellation
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* =========================================================
-          MODAL 9: CREATE NEW MANUAL BOOKING
-         ========================================================= */}
-      {isModalOrViewCreate && (
-        <div
-          className="booking-modal-overlay"
-          onClick={() => {
-            setShowCreateModal(false);
-            if (setCurrentView) setCurrentView("all-bookings");
-          }}
-        >
-          <div className="booking-modal-box medium" onClick={(e) => e.stopPropagation()}>
-            <div className="booking-modal-header">
-              <div className="modal-header-title-box">
-                <div className="modal-header-icon">
-                  <i className="bi bi-plus-circle" />
-                </div>
-                <div>
-                  <h3>Create New Booking</h3>
-                  <p>Register a phone / walk-in customer booking</p>
-                </div>
-              </div>
-              <button
-                type="button"
-                className="modal-close-icon-btn"
-                onClick={() => {
-                  setShowCreateModal(false);
-                  if (setCurrentView) setCurrentView("all-bookings");
-                }}
-              >
-                <i className="bi bi-x-lg" />
-              </button>
-            </div>
-
-            <form onSubmit={handleCreateNewBooking}>
-              <div className="booking-modal-body">
-                <div className="form-grid-2">
-                  <div className="form-group-item">
-                    <label className="form-label-title">
-                      Customer Full Name <span className="required-dot">*</span>
-                    </label>
-                    <input
-                      type="text"
-                      className="form-input-field"
-                      required
-                      placeholder="e.g. Rahul Sharma"
-                      value={newBookingData.customerName}
-                      onChange={(e) => setNewBookingData({ ...newBookingData, customerName: e.target.value })}
-                    />
-                  </div>
-
-                  <div className="form-group-item">
-                    <label className="form-label-title">
-                      Mobile Phone <span className="required-dot">*</span>
-                    </label>
-                    <input
-                      type="text"
-                      className="form-input-field"
-                      required
-                      placeholder="e.g. +91 98765 43210"
-                      value={newBookingData.customerPhone}
-                      onChange={(e) => setNewBookingData({ ...newBookingData, customerPhone: e.target.value })}
-                    />
-                  </div>
-                </div>
-
-                <div className="form-grid-2">
-                  <div className="form-group-item">
-                    <label className="form-label-title">Customer Email</label>
-                    <input
-                      type="email"
-                      className="form-input-field"
-                      placeholder="e.g. rahul@example.com"
-                      value={newBookingData.customerEmail}
-                      onChange={(e) => setNewBookingData({ ...newBookingData, customerEmail: e.target.value })}
-                    />
-                  </div>
-
-                  <div className="form-group-item">
-                    <label className="form-label-title">City / State</label>
-                    <input
-                      type="text"
-                      className="form-input-field"
-                      placeholder="e.g. New Delhi"
-                      value={newBookingData.city}
-                      onChange={(e) => setNewBookingData({ ...newBookingData, city: e.target.value })}
-                    />
-                  </div>
-                </div>
-
-                <div className="form-grid-2">
-                  <div className="form-group-item">
-                    <label className="form-label-title">Select Tour Package</label>
-                    <select
-                      className="form-input-field"
-                      value={newBookingData.packageId}
-                      onChange={(e) => {
-                        const selPkg = initialPackages.find((p) => p.id === e.target.value);
-                        const estPrice = (selPkg?.price || 19999) * (Number(newBookingData.travellers) || 2);
-                        setNewBookingData({
-                          ...newBookingData,
-                          packageId: e.target.value,
-                          amount: estPrice,
-                          amountPaid: estPrice,
-                        });
-                      }}
-                    >
-                      {initialPackages.map((pkg) => (
-                        <option key={pkg.id} value={pkg.id}>
-                          {pkg.name} ({pkg.destination}) - ₹{pkg.price}/person
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div className="form-group-item">
-                    <label className="form-label-title">Travel Date</label>
-                    <input
-                      type="date"
-                      className="form-input-field"
-                      required
-                      value={newBookingData.travelDate}
-                      onChange={(e) => setNewBookingData({ ...newBookingData, travelDate: e.target.value })}
-                    />
-                  </div>
-                </div>
-
-                <div className="form-grid-3">
-                  <div className="form-group-item">
-                    <label className="form-label-title">Travellers</label>
-                    <input
-                      type="number"
-                      min="1"
-                      max="50"
-                      className="form-input-field"
-                      value={newBookingData.travellers}
-                      onChange={(e) => {
-                        const tCount = Number(e.target.value) || 1;
-                        const selPkg = initialPackages.find((p) => p.id === newBookingData.packageId);
-                        const estPrice = (selPkg?.price || 19999) * tCount;
-                        setNewBookingData({
-                          ...newBookingData,
-                          travellers: tCount,
-                          amount: estPrice,
-                          amountPaid: estPrice,
-                        });
-                      }}
-                    />
-                  </div>
-
-                  <div className="form-group-item">
-                    <label className="form-label-title">Total Amount (₹)</label>
-                    <input
-                      type="number"
-                      className="form-input-field"
-                      value={newBookingData.amount}
-                      onChange={(e) => setNewBookingData({ ...newBookingData, amount: e.target.value })}
-                    />
-                  </div>
-
-                  <div className="form-group-item">
-                    <label className="form-label-title">Amount Paid (₹)</label>
-                    <input
-                      type="number"
-                      className="form-input-field"
-                      value={newBookingData.amountPaid}
-                      onChange={(e) => setNewBookingData({ ...newBookingData, amountPaid: e.target.value })}
-                    />
-                  </div>
-                </div>
-
-                <div className="form-grid-2">
-                  <div className="form-group-item">
-                    <label className="form-label-title">Payment Mode</label>
-                    <select
-                      className="form-input-field"
-                      value={newBookingData.paymentMode}
-                      onChange={(e) => setNewBookingData({ ...newBookingData, paymentMode: e.target.value })}
-                    >
-                      <option value="UPI (Google Pay)">UPI (Google Pay)</option>
-                      <option value="UPI (PhonePe)">UPI (PhonePe)</option>
-                      <option value="Credit Card">Credit Card</option>
-                      <option value="Net Banking">Net Banking</option>
-                      <option value="Cash Deposit">Cash Deposit</option>
-                    </select>
-                  </div>
-
-                  <div className="form-group-item">
-                    <label className="form-label-title">Trip Coordinator</label>
-                    <select
-                      className="form-input-field"
-                      value={newBookingData.coordinatorName}
-                      onChange={(e) => setNewBookingData({ ...newBookingData, coordinatorName: e.target.value })}
-                    >
-                      {coordinatorPresets.map((c, idx) => (
-                        <option key={idx} value={c.name}>
-                          {c.name} ({c.phone})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-
-                <div className="form-group-item no-mb">
-                  <label className="form-label-title">Initial Internal Note</label>
-                  <input
-                    type="text"
-                    className="form-input-field"
-                    placeholder="e.g. Phone booking taken by Rohit, paid advance via GPay"
-                    value={newBookingData.internalNote}
-                    onChange={(e) => setNewBookingData({ ...newBookingData, internalNote: e.target.value })}
-                  />
-                </div>
-              </div>
-
-              <div className="booking-modal-footer">
-                <button
-                  type="button"
-                  className="btn-secondary-white"
-                  onClick={() => {
-                    setShowCreateModal(false);
-                    if (setCurrentView) setCurrentView("all-bookings");
-                  }}
-                >
-                  Cancel
-                </button>
-                <button type="submit" className="btn-primary-red">
-                  <i className="bi bi-check-lg" /> Create Booking
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Floating Action Toast */}
-      {showToast && (
-        <div className="floating-toast-alert">
-          <i className="bi bi-check-circle-fill" />
-          <span>{toastMessage}</span>
         </div>
       )}
     </div>

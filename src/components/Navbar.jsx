@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
+import { authApi } from "../services/api";
 import "../styles/Navbar.css";
 
 export function Navbar({ searchQuery, setSearchQuery }) {
@@ -7,6 +8,8 @@ export function Navbar({ searchQuery, setSearchQuery }) {
   const [showProfileMenu, setShowProfileMenu] = useState(false);
   const [showNotifications, setShowNotifications] = useState(false);
   const dropdownRef = useRef(null);
+
+  const currentUser = authApi.getCurrentUser();
 
   // Close dropdown on outside click
   useEffect(() => {
@@ -20,8 +23,9 @@ export function Navbar({ searchQuery, setSearchQuery }) {
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
-  const handleLogout = () => {
-    navigate("/");
+  const handleLogout = async () => {
+    await authApi.adminLogout();
+    navigate("/", { replace: true });
   };
 
   return (
@@ -69,16 +73,12 @@ export function Navbar({ searchQuery, setSearchQuery }) {
               >
                 <span>Recent Notifications</span>
                 <span style={{ fontSize: "0.75rem", color: "#e11d48" }}>
-                  3 new
+                  Live API
                 </span>
               </div>
               <div style={{ padding: "8px 16px", fontSize: "0.8rem", color: "#475569" }}>
-                <p style={{ margin: "4px 0", fontWeight: 600 }}>New booking enquiry</p>
-                <span style={{ fontSize: "0.72rem", color: "#94a3b8" }}>Kasol Kheerganga Trek • 5m ago</span>
-              </div>
-              <div style={{ padding: "8px 16px", fontSize: "0.8rem", color: "#475569" }}>
-                <p style={{ margin: "4px 0", fontWeight: 600 }}>Package updated</p>
-                <span style={{ fontSize: "0.72rem", color: "#94a3b8" }}>Kashmir 6D/5N • 1h ago</span>
+                <p style={{ margin: "4px 0", fontWeight: 600 }}>Backend API Connected</p>
+                <span style={{ fontSize: "0.72rem", color: "#94a3b8" }}>http://localhost:5000/api</span>
               </div>
             </div>
           )}
@@ -95,11 +95,11 @@ export function Navbar({ searchQuery, setSearchQuery }) {
             }}
           >
             <div className="user-avatar-circle">
-              <i className="bi bi-person-fill" />
+              {currentUser?.name ? currentUser.name.charAt(0).toUpperCase() : <i className="bi bi-person-fill" />}
             </div>
             <div className="user-meta-text">
-              <div className="user-meta-name">Admin</div>
-              <div className="user-meta-role">Administrator</div>
+              <div className="user-meta-name">{currentUser?.name || "Admin"}</div>
+              <div className="user-meta-role">{currentUser?.role || "Administrator"}</div>
             </div>
             <i className="bi bi-chevron-down user-chevron" />
           </button>
@@ -108,30 +108,15 @@ export function Navbar({ searchQuery, setSearchQuery }) {
             <div className="profile-dropdown-menu">
               <div style={{ padding: "10px 16px", borderBottom: "1px solid #f1f5f9" }}>
                 <div style={{ fontWeight: 700, fontSize: "0.85rem", color: "#0f172a" }}>
-                  RS Holidays Admin
+                  {currentUser?.name || "RS Holidays Admin"}
                 </div>
                 <div style={{ fontSize: "0.75rem", color: "#64748b" }}>
-                  admin@rsholidays.com
+                  {currentUser?.email || "admin@rsholidays.com"}
                 </div>
+                <span className="badge bg-danger mt-1" style={{ fontSize: "10px" }}>
+                  {currentUser?.role || "ADMIN"}
+                </span>
               </div>
-
-              <button
-                type="button"
-                className="dropdown-item-link"
-                onClick={() => alert("Admin profile details")}
-              >
-                <i className="bi bi-person" />
-                <span>My Profile</span>
-              </button>
-
-              <button
-                type="button"
-                className="dropdown-item-link"
-                onClick={() => alert("Portal settings")}
-              >
-                <i className="bi bi-gear" />
-                <span>Settings</span>
-              </button>
 
               <div className="dropdown-divider" />
 
