@@ -364,7 +364,7 @@ export function BlogsView({ currentView, setCurrentView, searchQuery: globalSear
   const handleToggleFeatured = async (blog) => {
     try {
       await blogsApi.update(blog.id, { featured: !blog.featured });
-      triggerToast(`"${blog.title}" ${!blog.featured ? "marked as featured ⭐" : "removed from featured"}`);
+      triggerToast(`"${blog.title}" ${!blog.featured ? "marked as featured" : "removed from featured"}`);
       await loadBlogs();
     } catch (err) {
       alert(err.message || "Failed to update featured status");
@@ -912,8 +912,8 @@ export function BlogsView({ currentView, setCurrentView, searchQuery: globalSear
                         checked={formData.featured}
                         onChange={handleFormChange}
                       />
-                      <label className="form-check-label fw-semibold" htmlFor="featuredCheckSwitch">
-                        ⭐ Highlight as Featured Post
+                      <label className="form-check-label fw-semibold d-inline-flex align-items-center gap-1" htmlFor="featuredCheckSwitch">
+                        <i className="bi bi-star-fill text-warning" /> Highlight as Featured Post
                       </label>
                     </div>
                   </div>
@@ -1400,7 +1400,11 @@ export function BlogsView({ currentView, setCurrentView, searchQuery: globalSear
                       {statusLabel[viewingBlog.status]}
                     </span>
                     <span className="badge bg-light text-dark border">{viewingBlog.category}</span>
-                    {viewingBlog.featured && <span className="badge bg-warning text-dark">⭐ Featured</span>}
+                    {viewingBlog.featured && (
+                      <span className="badge bg-warning text-dark d-inline-flex align-items-center gap-1">
+                        <i className="bi bi-star-fill" /> Featured
+                      </span>
+                    )}
                     {viewingBlog.destination && (
                       <span className="badge bg-light text-dark border">
                         <i className="bi bi-geo-alt-fill text-danger me-1" />
