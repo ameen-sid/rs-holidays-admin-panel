@@ -303,6 +303,56 @@ export const bookingsApi = {
 };
 
 /**
+ * Customer Bookings Review & CRUD API
+ */
+export const customerBookingsApi = {
+  async getAll(params = {}) {
+    const searchParams = new URLSearchParams();
+    if (params.userId) searchParams.append("userId", String(params.userId));
+    if (params.packageId) searchParams.append("packageId", String(params.packageId));
+    if (params.departureId) searchParams.append("departureId", String(params.departureId));
+    if (params.status) searchParams.append("status", params.status);
+    if (params.paymentStatus) searchParams.append("paymentStatus", params.paymentStatus);
+    if (params.bookingReference) searchParams.append("bookingReference", params.bookingReference);
+    if (params.search) searchParams.append("search", params.search);
+    if (params.page) searchParams.append("page", String(params.page));
+    if (params.limit) searchParams.append("limit", String(params.limit));
+
+    const qs = searchParams.toString();
+    return request(qs ? `/customer-bookings?${qs}` : "/customer-bookings", { method: "GET" });
+  },
+
+  async getById(id) {
+    return request(`/customer-bookings/${id}`, { method: "GET" });
+  },
+
+  async create(data) {
+    return request("/customer-bookings", {
+      method: "POST",
+      body: JSON.stringify(data),
+    });
+  },
+
+  async update(id, data) {
+    return request(`/customer-bookings/${id}`, {
+      method: "PUT",
+      body: JSON.stringify(data),
+    });
+  },
+
+  async review(id, data) {
+    return request(`/customer-bookings/${id}/review`, {
+      method: "PATCH",
+      body: JSON.stringify(data),
+    });
+  },
+
+  async delete(id) {
+    return request(`/customer-bookings/${id}`, { method: "DELETE" });
+  },
+};
+
+/**
  * Upload API
  */
 export const uploadApi = {
@@ -358,6 +408,12 @@ export const usersApi = {
     return request(`/admin/users/${userId}/status`, {
       method: "PATCH",
       body: JSON.stringify({ status }),
+    });
+  },
+
+  async terminateSession(userId) {
+    return request(`/admin/users/${userId}/logout`, {
+      method: "POST",
     });
   },
 };

@@ -4,8 +4,8 @@
   --primary-red-hover: #be123c;
   --primary-red-subtle: #fff1f2;
   --primary-red-border: #fecdd3;
-  --sidebar-width: 215px;
-  --navbar-height: 64px;
+  --sidebar-width: 220px;
+  --navbar-height: 54px;
   --text-dark: #0f172a;
   --text-muted: #64748b;
   --text-light: #94a3b8;
@@ -18,6 +18,8 @@ body {
   margin: 0;
   padding: 0;
   font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  font-size: 13px;
+  line-height: 1.45;
   background-color: var(--bg-page);
   color: var(--text-dark);
   -webkit-font-smoothing: antialiased;
@@ -29,6 +31,61 @@ body {
   width: 100%;
   background-color: var(--bg-page);
   position: relative;
+  font-size: 13px;
+}
+
+/* Global Compact & Professional Typography across Admin Panel */
+.admin-layout-wrapper h1 {
+  font-size: 1.35rem;
+  line-height: 1.3;
+}
+
+.admin-layout-wrapper h2 {
+  font-size: 1.15rem;
+  line-height: 1.35;
+}
+
+.admin-layout-wrapper h3 {
+  font-size: 1rem;
+  line-height: 1.35;
+}
+
+.admin-layout-wrapper h4,
+.admin-layout-wrapper h5 {
+  font-size: 0.92rem;
+  line-height: 1.35;
+}
+
+.admin-layout-wrapper h6 {
+  font-size: 0.85rem;
+}
+
+.admin-layout-wrapper .form-label {
+  font-size: 0.82rem;
+  margin-bottom: 0.3rem;
+}
+
+.admin-layout-wrapper .form-control,
+.admin-layout-wrapper .form-select {
+  font-size: 0.85rem;
+  padding: 0.45rem 0.7rem;
+}
+
+.admin-layout-wrapper .btn {
+  font-size: 0.82rem;
+}
+
+.admin-layout-wrapper .table {
+  font-size: 0.84rem;
+}
+
+.admin-layout-wrapper .table th {
+  font-size: 0.76rem;
+  letter-spacing: 0.03em;
+}
+
+.admin-layout-wrapper .badge {
+  font-size: 0.72rem;
 }
 
 .admin-main-container {
@@ -41,12 +98,12 @@ body {
 }
 
 .admin-main-container.sidebar-collapsed {
-  margin-left: 72px;
+  margin-left: 66px;
 }
 
 .admin-content-area {
   flex: 1;
-  padding: 1.75rem 2rem 3rem 2rem;
+  padding: 1.25rem 1.5rem 2.5rem 1.5rem;
   overflow-y: auto;
 }
 

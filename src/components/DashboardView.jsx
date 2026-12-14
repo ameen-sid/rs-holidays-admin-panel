@@ -1,6 +1,6 @@
 import { useState, useMemo, useEffect, useCallback } from "react";
-import { packagesApi, bookingsApi } from "../services/api";
-import { initialEnquiries, userStats } from "../data/dashboardData";
+import { packagesApi, bookingsApi, usersApi } from "../services/api";
+import { initialEnquiries } from "../data/dashboardData";
 import "../styles/Dashboard.css";
 
 export function formatINR(val) {
@@ -12,6 +12,12 @@ export function DashboardView({ setCurrentView, searchQuery = "" }) {
   // Live API States
   const [packages, setPackages] = useState([]);
   const [bookings, setBookings] = useState([]);
+  const [liveUserStats, setLiveUserStats] = useState({
+    totalRegistered: 0,
+    loggedInCount: 0,
+    touristsCount: 0,
+    agentsCount: 0,
+  });
   const [loading, setLoading] = useState(true);
 
   // Inquiries State (Mocked until Inquiry API is created)
@@ -32,12 +38,23 @@ export function DashboardView({ setCurrentView, searchQuery = "" }) {
   const loadDashboardData = useCallback(async () => {
     setLoading(true);
     try {
-      const [pkgRes, bookRes] = await Promise.all([
+      const [pkgRes, bookRes, usersRes] = await Promise.all([
         packagesApi.getAll({ limit: 100 }),
         bookingsApi.getAll({ limit: 100 }),
+        usersApi.getAll({ limit: 100 }).catch(() => ({ data: [], stats: {} })),
       ]);
       setPackages(Array.isArray(pkgRes.data) ? pkgRes.data : []);
       setBookings(Array.isArray(bookRes.data) ? bookRes.data : []);
+      const uStats = usersRes?.stats || {};
+      const websiteUsers = Array.isArray(usersRes?.data)
+        ? usersRes.data.filter((u) => (u.role || "").toUpperCase() !== "ADMIN")
+        : [];
+      setLiveUserStats({
+        totalRegistered: uStats.totalRegisteredWebsiteUsers ?? websiteUsers.length,
+        loggedInCount: uStats.loggedInCount ?? websiteUsers.filter((u) => u.isLoggedIn).length,
+        touristsCount: uStats.totalTouristsCount ?? websiteUsers.filter((u) => u.role === "USER").length,
+        agentsCount: uStats.totalAgentsCount ?? websiteUsers.filter((u) => u.role === "AGENT").length,
+      });
     } catch (err) {
       console.error("Dashboard data load error:", err);
     } finally {
@@ -65,7 +82,7 @@ export function DashboardView({ setCurrentView, searchQuery = "" }) {
   const activeTrips = bookings.filter((t) => t.status === "OPEN" || t.status === "FAST_FILLING").length;
   const totalBookings = bookings.length;
   const newEnquiriesCount = enquiries.filter((e) => e.status === "New").length;
-  const totalRegisteredUsers = userStats.totalRegistered;
+  const totalRegisteredUsers = liveUserStats.totalRegistered;
 
   // Real revenue calculated from booked seats * tripPrice
   const totalRevenue = useMemo(() => {
@@ -164,7 +181,7 @@ export function DashboardView({ setCurrentView, searchQuery = "" }) {
           <button
             type="button"
             className="btn-quick-shortcut primary"
-            onClick={() => setCurrentView && setCurrentView("add-booking")}
+            onClick={() => setCurrentView && setCurrentView("add-departure")}
           >
             <i className="bi bi-calendar-plus" /> Schedule Departure
           </button>
@@ -214,7 +231,7 @@ export function DashboardView({ setCurrentView, searchQuery = "" }) {
         {/* Metric 2: Active / Upcoming Trips */}
         <div
           className="kpi-card"
-          onClick={() => setCurrentView && setCurrentView("all-bookings")}
+          onClick={() => setCurrentView && setCurrentView("all-departures")}
           title="Click to view Upcoming Departures"
         >
           <div className="kpi-icon-circle" style={{ background: "#ecfdf5", color: "#059669" }}>
@@ -230,7 +247,7 @@ export function DashboardView({ setCurrentView, searchQuery = "" }) {
         {/* Metric 3: Total Bookings / Departures */}
         <div
           className="kpi-card"
-          onClick={() => setCurrentView && setCurrentView("all-bookings")}
+          onClick={() => setCurrentView && setCurrentView("all-departures")}
           title="Click to view Bookings"
         >
           <div className="kpi-icon-circle" style={{ background: "#faf5ff", color: "#7c3aed" }}>
@@ -274,14 +291,16 @@ export function DashboardView({ setCurrentView, searchQuery = "" }) {
           <div className="kpi-content-box">
             <span className="kpi-title-label">Registered Users</span>
             <span className="kpi-metric-val">{totalRegisteredUsers.toLocaleString()}</span>
-            <span className="kpi-meta-badge positive">+{userStats.newThisMonth} this month</span>
+            <span className="kpi-meta-badge positive">
+              {liveUserStats.loggedInCount} Online • {liveUserStats.touristsCount}T / {liveUserStats.agentsCount}A
+            </span>
           </div>
         </div>
 
         {/* Metric 6: Revenue */}
         <div
           className="kpi-card"
-          onClick={() => setCurrentView && setCurrentView("all-bookings")}
+          onClick={() => setCurrentView && setCurrentView("all-departures")}
           title="Estimated booked revenue"
         >
           <div className="kpi-icon-circle" style={{ background: "#fff1f2", color: "#e11d48" }}>
@@ -337,7 +356,7 @@ export function DashboardView({ setCurrentView, searchQuery = "" }) {
             <button
               type="button"
               className="panel-action-link"
-              onClick={() => setCurrentView && setCurrentView("all-bookings")}
+              onClick={() => setCurrentView && setCurrentView("all-departures")}
             >
               View All Departures ({bookings.length}) <i className="bi bi-chevron-right" />
             </button>
@@ -492,7 +511,7 @@ export function DashboardView({ setCurrentView, searchQuery = "" }) {
             <button
               type="button"
               className="panel-action-link"
-              onClick={() => setCurrentView && setCurrentView("all-bookings")}
+              onClick={() => setCurrentView && setCurrentView("all-departures")}
             >
               Manage All ({totalBookings}) <i className="bi bi-chevron-right" />
             </button>
@@ -664,10 +683,10 @@ export function DashboardView({ setCurrentView, searchQuery = "" }) {
                   className="btn btn-danger btn-sm"
                   onClick={() => {
                     setSelectedDeparture(null);
-                    setCurrentView && setCurrentView("all-bookings");
+                    setCurrentView && setCurrentView("all-departures");
                   }}
                 >
-                  Go to Bookings Management
+                  Go to Upcoming Departures
                 </button>
               </div>
             </div>

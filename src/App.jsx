@@ -3,6 +3,7 @@ import Template from "./pages/Template";
 import { LoginPage } from "./pages/LoginPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { BookingsPage } from "./pages/BookingsPage";
+import { CustomerBookingsPage } from "./pages/CustomerBookingsPage";
 import { CouponsPage } from "./pages/CouponsPage";
 import { UsersPage } from "./pages/UsersPage";
 import { authApi } from "./services/api";
@@ -82,7 +83,23 @@ function App() {
             }
           />
 
-          {/* Package Bookings & Scheduled Trips (List & Dedicated Add Page) */}
+          {/* Upcoming Departures (List & Dedicated Schedule Page) */}
+          <Route
+            path="/admin/upcoming-departures"
+            element={
+              <ProtectedRoute>
+                <BookingsPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/admin/add-departure"
+            element={
+              <ProtectedRoute>
+                <Template initialView="add-departure" />
+              </ProtectedRoute>
+            }
+          />
           <Route
             path="/admin/bookings"
             element={
@@ -95,7 +112,7 @@ function App() {
             path="/admin/add-booking"
             element={
               <ProtectedRoute>
-                <Template initialView="add-booking" />
+                <Template initialView="add-departure" />
               </ProtectedRoute>
             }
           />
@@ -103,7 +120,25 @@ function App() {
             path="/admin/create-booking"
             element={
               <ProtectedRoute>
-                <Template initialView="add-booking" />
+                <Template initialView="add-departure" />
+              </ProtectedRoute>
+            }
+          />
+
+          {/* Customer Bookings Review & CRUD */}
+          <Route
+            path="/admin/customer-bookings"
+            element={
+              <ProtectedRoute>
+                <CustomerBookingsPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/admin/add-customer-booking"
+            element={
+              <ProtectedRoute>
+                <Template initialView="add-customer-booking" />
               </ProtectedRoute>
             }
           />

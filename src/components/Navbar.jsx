@@ -35,7 +35,7 @@ export function Navbar({ searchQuery, setSearchQuery }) {
         <i className="bi bi-search navbar-search-icon" />
         <input
           type="text"
-          placeholder="Search bookings, customers, packages..."
+          placeholder="Search departures, users, packages..."
           value={searchQuery || ""}
           onChange={(e) => setSearchQuery && setSearchQuery(e.target.value)}
           className="navbar-search-input"

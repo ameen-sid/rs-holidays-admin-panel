@@ -188,7 +188,7 @@ export function BookingsView({ currentView, setCurrentView, searchQuery: globalS
       status: "OPEN",
       tripPrice: defaultPkg.prices || 15000,
     });
-    if (setCurrentView) setCurrentView("add-booking");
+    if (setCurrentView) setCurrentView("add-departure");
   };
 
   // Open Edit Page
@@ -210,13 +210,13 @@ export function BookingsView({ currentView, setCurrentView, searchQuery: globalS
       status: booking.status || "OPEN",
       tripPrice: booking.tripPrice || booking.package?.prices || "",
     });
-    if (setCurrentView) setCurrentView("add-booking");
+    if (setCurrentView) setCurrentView("add-departure");
   };
 
   // Return to list view
   const handleBackToList = () => {
     setEditingBooking(null);
-    if (setCurrentView) setCurrentView("all-bookings");
+    if (setCurrentView) setCurrentView("all-departures");
   };
 
   // Submit Create or Edit Booking Departure
@@ -312,7 +312,8 @@ export function BookingsView({ currentView, setCurrentView, searchQuery: globalS
     });
   };
 
-  const isCreateOrEditMode = currentView === "add-booking" || editingBooking !== null;
+  const isCreateOrEditMode =
+    currentView === "add-departure" || currentView === "add-booking" || editingBooking !== null;
 
   return (
     <div className="bookings-page-container">
@@ -344,7 +345,7 @@ export function BookingsView({ currentView, setCurrentView, searchQuery: globalS
           <div className="pdf-preset-banner">
             <nav className="pkg-breadcrumb" aria-label="breadcrumb">
               <span style={{ cursor: "pointer" }} onClick={handleBackToList}>
-                Bookings & Departures
+                Upcoming Departures
               </span>
               <span>&gt;</span>
               <span className="active">
@@ -355,17 +356,17 @@ export function BookingsView({ currentView, setCurrentView, searchQuery: globalS
             <div className="pkg-header-row">
               <div>
                 <h1 className="pkg-header-title">
-                  {editingBooking ? `Edit Departure #${editingBooking.id}` : "Schedule Package Departure"}
+                  {editingBooking ? `Edit Departure #${editingBooking.id}` : "Schedule Upcoming Departure"}
                 </h1>
                 <p className="pkg-header-subtitle">
                   {editingBooking
-                    ? "Update trip details, fleet vehicle, captain, or seat occupancy in database."
-                    : "Schedule a new tour departure linked to a package with dedicated fleet, captain, and seating inventory."}
+                    ? "Update departure details, fleet vehicle, captain, or seat occupancy in database."
+                    : "Schedule a new upcoming departure linked to a package with dedicated fleet, captain, and seating inventory."}
                 </p>
               </div>
               <button type="button" className="back-to-packages-btn" onClick={handleBackToList}>
                 <i className="bi bi-arrow-left" />
-                <span>Back to Bookings</span>
+                <span>Back to Upcoming Departures</span>
               </button>
             </div>
           </div>
@@ -646,7 +647,7 @@ export function BookingsView({ currentView, setCurrentView, searchQuery: globalS
                 ) : editingBooking ? (
                   "Save Changes"
                 ) : (
-                  "Schedule Package Departure"
+                  "Schedule Departure"
                 )}
               </button>
             </div>
@@ -661,11 +662,11 @@ export function BookingsView({ currentView, setCurrentView, searchQuery: globalS
           <div className="bookings-header-row">
             <div className="bookings-header-left">
               <h1 className="bookings-header-title">
-                Package Bookings & Scheduled Trips
+                Upcoming Departures
                 <span className="title-badge">{bookings.length} Live Departures</span>
               </h1>
               <p className="bookings-header-subtitle">
-                Manage scheduled package departures, captains, vehicles, and real-time seat inventory.
+                Manage upcoming scheduled departures, captains, vehicles, and real-time seat inventory.
               </p>
             </div>
             <div className="bookings-header-actions">
@@ -674,7 +675,7 @@ export function BookingsView({ currentView, setCurrentView, searchQuery: globalS
                 onClick={() => {
                   loadBookings();
                   loadPackages();
-                  triggerToast("Refreshing departures from backend...");
+                  triggerToast("Refreshing upcoming departures from backend...");
                 }}
               >
                 <i className="bi bi-arrow-clockwise"></i> Refresh
@@ -683,7 +684,7 @@ export function BookingsView({ currentView, setCurrentView, searchQuery: globalS
                 className="btn-rs-gradient"
                 onClick={handleOpenCreatePage}
               >
-                <i className="bi bi-calendar-plus-fill"></i> Schedule Package Departure
+                <i className="bi bi-calendar-plus-fill"></i> Schedule Departure
               </button>
             </div>
           </div>
@@ -841,14 +842,14 @@ export function BookingsView({ currentView, setCurrentView, searchQuery: globalS
                 <div className="spinner-border text-danger" role="status">
                   <span className="visually-hidden">Loading departures...</span>
                 </div>
-                <p className="text-muted mt-3 mb-0">Connecting to database and fetching package bookings...</p>
+                <p className="text-muted mt-3 mb-0">Connecting to database and fetching upcoming departures...</p>
               </div>
             ) : error ? (
               <div className="alert alert-danger m-4 d-flex align-items-center justify-content-between">
                 <div className="d-flex align-items-center gap-2">
                   <i className="bi bi-exclamation-triangle-fill fs-4"></i>
                   <div>
-                    <strong>Error loading bookings:</strong> {error}
+                    <strong>Error loading upcoming departures:</strong> {error}
                   </div>
                 </div>
                 <button className="btn btn-sm btn-outline-danger" onClick={loadBookings}>
@@ -858,8 +859,8 @@ export function BookingsView({ currentView, setCurrentView, searchQuery: globalS
             ) : filteredBookings.length === 0 ? (
               <div className="text-center py-5">
                 <i className="bi bi-inbox text-muted fs-1 mb-2 d-block"></i>
-                <h5 className="fw-bold">No Scheduled Departures Found</h5>
-                <p className="text-muted mb-3">No package departures match your selected filters or search query.</p>
+                <h5 className="fw-bold">No Upcoming Departures Found</h5>
+                <p className="text-muted mb-3">No upcoming departures match your selected filters or search query.</p>
                 <button className="btn btn-danger btn-sm" onClick={handleOpenCreatePage}>
                   <i className="bi bi-calendar-plus-fill me-1"></i> Schedule Departure Now
                 </button>

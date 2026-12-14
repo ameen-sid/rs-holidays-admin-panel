@@ -17,12 +17,12 @@
 
 /* Collapsed Sidebar Rail Mode */
 .app-sidebar.collapsed {
-  width: 72px;
+  width: 66px;
 }
 
 /* Sidebar Header & Brand */
 .sidebar-header {
-  padding: 1.15rem 1rem 1.15rem 1.25rem;
+  padding: 0.85rem 0.9rem 0.85rem 1rem;
   border-bottom: 1px solid #f1f5f9;
   display: flex;
   align-items: center;
@@ -38,19 +38,19 @@
 }
 
 .sidebar-logo-img {
-  height: 44px;
+  height: 36px;
   width: auto;
-  max-width: 140px;
+  max-width: 130px;
   object-fit: contain;
   transition: all 0.2s ease;
 }
 
 /* Sidebar Toggle Button on Right Side of RS Logo */
 .sidebar-toggle-btn {
-  width: 34px;
-  height: 34px;
-  min-width: 34px;
-  border-radius: 8px;
+  width: 30px;
+  height: 30px;
+  min-width: 30px;
+  border-radius: 7px;
   border: 1px solid #e2e8f0;
   background: #ffffff;
   color: #475569;
@@ -58,7 +58,7 @@
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  font-size: 1.05rem;
+  font-size: 0.9rem;
   transition: all 0.2s ease;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
 }
@@ -94,22 +94,23 @@
 /* Navigation Menu */
 .sidebar-nav-container {
   flex: 1;
-  padding: 1.25rem 0.85rem;
+  padding: 0.95rem 0.7rem;
   overflow-y: auto;
 }
 
 .app-sidebar.collapsed .sidebar-nav-container {
-  padding: 1rem 0.45rem;
+  padding: 0.85rem 0.4rem;
 }
 
 .nav-section-title {
-  font-size: 0.7rem;
+  font-size: 10px;
   font-weight: 700;
   color: #94a3b8;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  padding: 0 0.75rem 0.5rem 0.75rem;
+  padding: 0 0.65rem 0.4rem 0.65rem;
   margin: 0;
+  white-space: nowrap;
 }
 
 .sidebar-nav-list {
@@ -118,7 +119,7 @@
   margin: 0;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 2px;
 }
 
 /* Main Menu Item: Sidebar Nav Item */
@@ -127,16 +128,19 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0.7rem 0.95rem;
-  border-radius: 10px;
+  gap: 6px;
+  padding: 0.52rem 0.72rem;
+  border-radius: 8px;
   border: none;
-  font-size: 0.885rem;
+  font-size: 12.5px;
   font-weight: 600;
+  line-height: 1.25;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: all 0.18s ease;
   text-decoration: none;
   background-color: transparent;
   color: #334155;
+  white-space: nowrap;
 }
 
 .sidebar-item-btn:hover:not(.active-primary) {
@@ -171,15 +175,25 @@
 .sidebar-item-left {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.sidebar-item-left span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .sidebar-icon {
-  font-size: 1.1rem;
+  font-size: 14px;
+  flex-shrink: 0;
 }
 
 .sidebar-chevron {
-  font-size: 0.8rem;
+  font-size: 11px;
+  flex-shrink: 0;
   transition: transform 0.2s ease;
 }
 
@@ -197,7 +211,7 @@
 /* Submenu container */
 .sidebar-submenu {
   list-style: none;
-  padding: 0.4rem 0 0.4rem 0.75rem;
+  padding: 0.25rem 0 0.25rem 0.65rem;
   margin: 0;
   display: flex;
   flex-direction: column;
@@ -208,16 +222,19 @@
   width: 100%;
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 0.55rem 0.85rem;
-  border-radius: 8px;
-  font-size: 0.835rem;
+  gap: 7px;
+  padding: 0.42rem 0.7rem;
+  border-radius: 7px;
+  font-size: 12px;
   font-weight: 500;
   color: #475569;
   background: transparent;
   border: none;
   cursor: pointer;
   text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   transition: all 0.15s ease;
 }
 

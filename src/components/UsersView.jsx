@@ -1,73 +1,183 @@
 import { useState, useMemo, useEffect, useCallback } from "react";
-import { initialUsers } from "../data/usersData";
 import { usersApi } from "../services/api";
 import "../styles/Users.css";
 
+function formatRelativeTime(isoStr) {
+  if (!isoStr) return "Never logged in";
+  const diffMs = Date.now() - new Date(isoStr).getTime();
+  if (diffMs < 0) return "Just now";
+  const sec = Math.floor(diffMs / 1000);
+  if (sec < 60) return "Just now";
+  const min = Math.floor(sec / 60);
+  if (min < 60) return `${min}m ago`;
+  const hr = Math.floor(min / 60);
+  if (hr < 24) return `${hr}h ago`;
+  const days = Math.floor(hr / 24);
+  return `${days}d ago`;
+}
+
+function formatDateTime(isoStr) {
+  if (!isoStr) return "—";
+  const d = new Date(isoStr);
+  if (isNaN(d.getTime())) return "—";
+  return d.toLocaleString("en-IN", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+function formatAccountStatus(status) {
+  switch ((status || "").toUpperCase()) {
+    case "ACTIVE":
+      return { label: "Active", cls: "status-active" };
+    case "PENDING_APPROVAL":
+      return { label: "Pending Approval", cls: "status-pending" };
+    case "PENDING_VERIFICATION":
+      return { label: "Unverified Email", cls: "status-pending" };
+    case "SUSPENDED":
+      return { label: "Suspended", cls: "status-suspended" };
+    case "REJECTED":
+      return { label: "Rejected", cls: "status-suspended" };
+    default:
+      return { label: status || "Unknown", cls: "status-pending" };
+  }
+}
+
 export function UsersView({ searchQuery: globalSearch = "" }) {
-  const [usersList, setUsersList] = useState(initialUsers);
-  const [loading, setLoading] = useState(false);
+  const [usersList, setUsersList] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+  const [lastSyncedAt, setLastSyncedAt] = useState(null);
+
   const [pendingAgents, setPendingAgents] = useState([]);
   const [actionLoadingId, setActionLoadingId] = useState(null);
   const [rejectingAgent, setRejectingAgent] = useState(null);
   const [rejectReason, setRejectReason] = useState("");
 
-  const loadUsersFromBackend = useCallback(async () => {
-    setLoading(true);
+  // Filters
+  const [localSearch, setLocalSearch] = useState("");
+  const [roleFilter, setRoleFilter] = useState("ALL"); // ALL | USER (Tourist) | AGENT
+  const [sessionFilter, setSessionFilter] = useState("ALL"); // ALL | LOGGED_IN | OFFLINE
+  const [statusFilter, setStatusFilter] = useState("ALL"); // ALL | ACTIVE | PENDING_APPROVAL | PENDING_VERIFICATION | SUSPENDED
+
+  // Selected user for audit history modal
+  const [auditUser, setAuditUser] = useState(null);
+
+  // Toast feedback
+  const [showToast, setShowToast] = useState(false);
+  const [toastMessage, setToastMessage] = useState("");
+
+  const triggerToast = (msg) => {
+    setToastMessage(msg);
+    setShowToast(true);
+    setTimeout(() => setShowToast(false), 3000);
+  };
+
+  const loadUsersFromBackend = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
+    setError(null);
     try {
       const res = await usersApi.getAll({ limit: 100 });
-      if (res?.data && Array.isArray(res.data)) {
-        const pending = res.data.filter(
-          (u) => u.role === "AGENT" && u.accountStatus === "PENDING_APPROVAL"
-        );
-        setPendingAgents(pending);
+      const rawList = Array.isArray(res?.data) ? res.data : [];
 
-        if (res.data.length > 0) {
-          const mapped = res.data.map((u) => ({
-            id: u.id,
-            name: u.name || "Agent / User",
-            email: u.email,
-            phone: u.mobile || "+91 98765 43210",
-            city: "India",
-            state: "",
-            role: u.role === "AGENT" ? "Travel Agent" : u.role === "ADMIN" ? "Administrator" : "User",
-            accountStatus: u.accountStatus === "SUSPENDED" ? "Suspended" : u.accountStatus === "PENDING_APPROVAL" ? "Pending Approval" : "Active",
-            avatar: null,
-            totalBookings: 0,
-            totalSpent: "₹0",
-            createdAt: u.createdAt,
-            isEmailVerified: u.isEmailVerified,
-            lastLogin: {
-              timestamp: new Date(u.createdAt).toLocaleDateString(),
-              timeAgo: "Recently",
-              ipAddress: "127.0.0.1",
-              location: "India",
-              isp: "Broadband",
-              device: "Desktop",
-              deviceType: "Desktop",
-              authMethod: "Password",
-              sessionStatus: u.accountStatus === "ACTIVE" ? "Active Today" : "Offline",
-            },
-          }));
-          setUsersList(mapped);
-        }
-      }
+      // Keep website users (Tourists & Agents); exclude internal ADMIN accounts from website directory
+      const websiteUsers = rawList.filter((u) => (u.role || "").toUpperCase() !== "ADMIN");
+
+      setPendingAgents(
+        websiteUsers.filter(
+          (u) => (u.role || "").toUpperCase() === "AGENT" && u.accountStatus === "PENDING_APPROVAL"
+        )
+      );
+
+      setUsersList(websiteUsers);
+      setLastSyncedAt(new Date());
     } catch (err) {
-      console.warn("Backend users unavailable:", err);
+      console.error("Failed to fetch live users:", err);
+      setError(err.message || "Unable to fetch live user data from backend.");
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    loadUsersFromBackend();
+    loadUsersFromBackend(false);
+    const interval = setInterval(() => {
+      loadUsersFromBackend(true);
+    }, 15000);
+    return () => clearInterval(interval);
   }, [loadUsersFromBackend]);
+
+  // Lock background scroll when modal open
+  useEffect(() => {
+    if (auditUser || rejectingAgent) {
+      const prevOverflow = document.body.style.overflow;
+      document.body.style.overflow = "hidden";
+      return () => {
+        document.body.style.overflow = prevOverflow;
+      };
+    }
+  }, [auditUser, rejectingAgent]);
+
+  // Live metrics calculated from real backend users
+  const metrics = useMemo(() => {
+    const totalRegistered = usersList.length;
+    const loggedInNow = usersList.filter((u) => u.isLoggedIn).length;
+    const touristsCount = usersList.filter((u) => (u.role || "").toUpperCase() === "USER").length;
+    const agentsCount = usersList.filter((u) => (u.role || "").toUpperCase() === "AGENT").length;
+    const suspendedCount = usersList.filter((u) => u.accountStatus === "SUSPENDED").length;
+    return {
+      totalRegistered,
+      loggedInNow,
+      touristsCount,
+      agentsCount,
+      suspendedCount,
+    };
+  }, [usersList]);
+
+  // Combined search
+  const effectiveSearch = (globalSearch || localSearch).trim().toLowerCase();
+
+  // Filtered list (logged-in users sorted first, then newest registered)
+  const filteredUsers = useMemo(() => {
+    return usersList
+      .filter((user) => {
+        if (roleFilter !== "ALL" && (user.role || "").toUpperCase() !== roleFilter) {
+          return false;
+        }
+        if (sessionFilter === "LOGGED_IN" && !user.isLoggedIn) {
+          return false;
+        }
+        if (sessionFilter === "OFFLINE" && user.isLoggedIn) {
+          return false;
+        }
+        if (statusFilter !== "ALL" && user.accountStatus !== statusFilter) {
+          return false;
+        }
+        if (effectiveSearch) {
+          const nameMatch = (user.name || "").toLowerCase().includes(effectiveSearch);
+          const emailMatch = (user.email || "").toLowerCase().includes(effectiveSearch);
+          const phoneMatch = (user.mobile || "").toLowerCase().includes(effectiveSearch);
+          const ipMatch = (user.ipAddress || "").toLowerCase().includes(effectiveSearch);
+          const typeMatch = (user.role === "AGENT" ? "agent" : "tourist").includes(effectiveSearch);
+          if (!nameMatch && !emailMatch && !phoneMatch && !ipMatch && !typeMatch) return false;
+        }
+        return true;
+      })
+      .sort((a, b) => {
+        if (a.isLoggedIn !== b.isLoggedIn) return a.isLoggedIn ? -1 : 1;
+        return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+      });
+  }, [usersList, roleFilter, sessionFilter, statusFilter, effectiveSearch]);
 
   const handleApproveAgent = async (agentId, agentName) => {
     setActionLoadingId(agentId);
     try {
       await usersApi.approveAgent(agentId);
-      triggerToast(`Agent "${agentName}" verified & approved! Notification email sent.`);
-      await loadUsersFromBackend();
+      triggerToast(`Agent "${agentName}" approved! Notification email sent.`);
+      await loadUsersFromBackend(true);
     } catch (err) {
       alert(err.message || "Failed to approve agent.");
     } finally {
@@ -84,185 +194,118 @@ export function UsersView({ searchQuery: globalSearch = "" }) {
       triggerToast(`Agent "${rejectingAgent.name}" rejected.`);
       setRejectingAgent(null);
       setRejectReason("");
-      await loadUsersFromBackend();
+      await loadUsersFromBackend(true);
     } catch (err) {
       alert(err.message || "Failed to reject agent.");
     } finally {
       setActionLoadingId(null);
     }
   };
-  const [localSearch, setLocalSearch] = useState("");
-  const [sessionFilter, setSessionFilter] = useState("All");
-  const [deviceFilter, setDeviceFilter] = useState("All");
-  const [authFilter, setAuthFilter] = useState("All");
-  const [roleFilter, setRoleFilter] = useState("All");
 
-  // Selected user for audit history modal
-  const [auditUser, setAuditUser] = useState(null);
-
-  // Toast feedback
-  const [showToast, setShowToast] = useState(false);
-  const [toastMessage, setToastMessage] = useState("");
-
-  const triggerToast = (msg) => {
-    setToastMessage(msg);
-    setShowToast(true);
-    setTimeout(() => setShowToast(false), 3000);
-  };
-
-  // Lock background scroll when modal open
-  useEffect(() => {
-    if (auditUser) {
-      const prevOverflow = document.body.style.overflow;
-      document.body.style.overflow = "hidden";
-      return () => {
-        document.body.style.overflow = prevOverflow;
-      };
+  const handleTerminateSession = async (userId, userName) => {
+    setActionLoadingId(userId);
+    try {
+      await usersApi.terminateSession(userId);
+      triggerToast(`Active session for ${userName} terminated.`);
+      await loadUsersFromBackend(true);
+    } catch (err) {
+      alert(err.message || "Failed to terminate session.");
+    } finally {
+      setActionLoadingId(null);
     }
-  }, [auditUser]);
+  };
 
-  // Combined search
-  const effectiveSearch = (globalSearch || localSearch).trim().toLowerCase();
+  const handleToggleSuspend = async (user) => {
+    const nextStatus = user.accountStatus === "SUSPENDED" ? "ACTIVE" : "SUSPENDED";
+    setActionLoadingId(user.id);
+    try {
+      await usersApi.updateStatus(user.id, nextStatus);
+      triggerToast(`Account for ${user.name} updated to ${nextStatus}.`);
+      await loadUsersFromBackend(true);
+    } catch (err) {
+      alert(err.message || "Failed to update account status.");
+    } finally {
+      setActionLoadingId(null);
+    }
+  };
 
-  // Metrics
-  const totalUsersCount = 1420; // total catalog count
-  const onlineNowCount = usersList.filter((u) => u.lastLogin.sessionStatus === "Online Now").length;
-  const activeTodayCount = usersList.filter((u) => u.lastLogin.sessionStatus !== "Offline").length;
-  const suspendedCount = usersList.filter((u) => u.accountStatus === "Suspended").length;
-
-  // Filtered list
-  const filteredUsers = useMemo(() => {
-    return usersList.filter((user) => {
-      // Search
-      if (effectiveSearch) {
-        const nameMatch = user.name.toLowerCase().includes(effectiveSearch);
-        const emailMatch = user.email.toLowerCase().includes(effectiveSearch);
-        const phoneMatch = user.phone.includes(effectiveSearch);
-        const ipMatch = user.lastLogin.ipAddress.includes(effectiveSearch);
-        const cityMatch = user.city.toLowerCase().includes(effectiveSearch);
-        if (!nameMatch && !emailMatch && !phoneMatch && !ipMatch && !cityMatch) return false;
-      }
-      // Session status
-      if (sessionFilter !== "All" && user.lastLogin.sessionStatus !== sessionFilter) {
-        return false;
-      }
-      // Device
-      if (deviceFilter !== "All" && user.lastLogin.deviceType !== deviceFilter) {
-        return false;
-      }
-      // Auth method
-      if (authFilter !== "All" && !user.lastLogin.authMethod.toLowerCase().includes(authFilter.toLowerCase())) {
-        return false;
-      }
-      // Role
-      if (roleFilter !== "All" && user.role !== roleFilter) {
-        return false;
-      }
-      return true;
-    });
-  }, [usersList, effectiveSearch, sessionFilter, deviceFilter, authFilter, roleFilter]);
-
-  // Handlers
   const handleCopyIP = (ip) => {
+    if (!ip || ip === "—") return;
     navigator.clipboard.writeText(ip);
-    triggerToast(`Copied IP ${ip} to clipboard!`);
-  };
-
-  const handleTerminateSession = (userId, userName) => {
-    setUsersList((prev) =>
-      prev.map((u) => {
-        if (u.id === userId) {
-          return {
-            ...u,
-            lastLogin: {
-              ...u.lastLogin,
-              sessionStatus: "Offline",
-              timeAgo: "Session Terminated",
-            },
-          };
-        }
-        return u;
-      })
-    );
-    triggerToast(`Active session for ${userName} terminated successfully.`);
-  };
-
-  const handleToggleSuspend = (userId, currentStatus, userName) => {
-    const newStatus = currentStatus === "Active" ? "Suspended" : "Active";
-    setUsersList((prev) =>
-      prev.map((u) => (u.id === userId ? { ...u, accountStatus: newStatus } : u))
-    );
-    triggerToast(`User ${userName} account is now ${newStatus}.`);
-  };
-
-  const handleResetPassword = (userName, email) => {
-    triggerToast(`Password reset link dispatched to ${email}!`);
+    triggerToast(`Copied IP ${ip} to clipboard.`);
   };
 
   const handleExportCSV = () => {
-    const headers = "User ID,Name,Email,Phone,City,Role,Total Bookings,Total Spent,Last Login Time,IP Address,Location,Device,Auth Method,Session Status,Account Status\n";
-    const rows = filteredUsers.map((u) =>
-      `"${u.id}","${u.name}","${u.email}","${u.phone}","${u.city}","${u.role}","${u.totalBookings}","${u.totalSpent}","${u.lastLogin.timestamp}","${u.lastLogin.ipAddress}","${u.lastLogin.location}","${u.lastLogin.device}","${u.lastLogin.authMethod}","${u.lastLogin.sessionStatus}","${u.accountStatus}"`
-    ).join("\n");
+    const headers =
+      "User ID,Name,Email,Mobile,User Type,Email Verified,Account Status,Session Status,Last Login,IP Address,Device,Registered At\n";
+    const rows = filteredUsers
+      .map((u) => {
+        const userType = (u.role || "").toUpperCase() === "AGENT" ? "Agent" : "Tourist";
+        return `"${u.id}","${u.name || ""}","${u.email || ""}","${u.mobile || ""}","${userType}","${
+          u.isEmailVerified ? "Yes" : "No"
+        }","${u.accountStatus || ""}","${u.isLoggedIn ? "Logged In" : "Offline"}","${
+          u.lastLoginAt ? formatDateTime(u.lastLoginAt) : "Never"
+        }","${u.ipAddress || "—"}","${u.device || "—"}","${formatDateTime(u.createdAt)}"`;
+      })
+      .join("\n");
     const blob = new Blob([headers + rows], { type: "text/csv" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `RS_Holidays_User_Logins_${new Date().toISOString().split("T")[0]}.csv`;
+    a.download = `RS_Holidays_Live_Users_${new Date().toISOString().split("T")[0]}.csv`;
     a.click();
-    triggerToast("User audit log exported successfully!");
+    triggerToast("Live user list exported to CSV!");
   };
 
   return (
     <div className="users-view-container">
-      {/* Header Bar */}
-      {/* Pending Agent Verifications Alert & Section */}
+      {/* Pending Agent Verifications Alert */}
       {pendingAgents.length > 0 && (
         <div
-          className="card border-0 shadow-sm mb-4"
+          className="card border-0 shadow-sm mb-3"
           style={{
-            borderRadius: "14px",
+            borderRadius: "12px",
             background: "linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%)",
-            borderLeft: "6px solid #f59e0b",
+            borderLeft: "5px solid #f59e0b",
           }}
         >
-          <div className="card-body p-4">
-            <div className="d-flex align-items-center justify-content-between mb-3">
+          <div className="card-body p-3">
+            <div className="d-flex align-items-center justify-content-between mb-2 flex-wrap gap-2">
               <div className="d-flex align-items-center gap-2">
                 <div
                   className="rounded-circle d-flex align-items-center justify-content-center text-white"
-                  style={{ width: "36px", height: "36px", backgroundColor: "#f59e0b" }}
+                  style={{ width: "30px", height: "30px", backgroundColor: "#f59e0b" }}
                 >
-                  <i className="bi bi-person-badge-fill" style={{ fontSize: "1.1rem" }} />
+                  <i className="bi bi-person-badge-fill" style={{ fontSize: "0.9rem" }} />
                 </div>
                 <div>
-                  <h5 className="fw-bold mb-0 text-dark">
-                    Pending Travel Agent Verification Requests ({pendingAgents.length})
-                  </h5>
-                  <p className="text-muted small mb-0">
-                    The following registered travel partners are awaiting your administrative approval before they can access the agent portal.
+                  <h6 className="fw-bold mb-0 text-dark">
+                    Pending Agent Verification Requests ({pendingAgents.length})
+                  </h6>
+                  <p className="text-muted mb-0" style={{ fontSize: "0.75rem" }}>
+                    Registered travel agents awaiting approval to access the partner portal.
                   </p>
                 </div>
               </div>
               <button
                 type="button"
                 className="btn btn-sm btn-outline-dark rounded-pill px-3"
-                onClick={loadUsersFromBackend}
+                onClick={() => loadUsersFromBackend(false)}
               >
-                <i className="bi bi-arrow-clockwise" /> Refresh
+                <i className="bi bi-arrow-clockwise me-1" /> Refresh
               </button>
             </div>
 
             <div className="table-responsive bg-white rounded-3 shadow-sm border">
-              <table className="table table-hover align-middle mb-0">
-                <thead style={{ backgroundColor: "#f8fafc", fontSize: "0.85rem" }}>
+              <table className="table table-hover align-middle mb-0" style={{ fontSize: "0.8rem" }}>
+                <thead style={{ backgroundColor: "#f8fafc" }}>
                   <tr>
-                    <th className="py-3 px-3">Agent Name</th>
-                    <th className="py-3">Email Address</th>
-                    <th className="py-3">Contact</th>
-                    <th className="py-3">Email Status</th>
-                    <th className="py-3">Applied On</th>
-                    <th className="py-3 text-end px-3">Verification Action</th>
+                    <th className="py-2 px-3">Agent Name</th>
+                    <th className="py-2">Email</th>
+                    <th className="py-2">Mobile</th>
+                    <th className="py-2">Email Status</th>
+                    <th className="py-2">Applied On</th>
+                    <th className="py-2 text-end px-3">Action</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -270,30 +313,24 @@ export function UsersView({ searchQuery: globalSearch = "" }) {
                     <tr key={agent.id}>
                       <td className="px-3">
                         <div className="fw-bold text-dark">{agent.name || "Agent"}</div>
-                        <span className="badge bg-warning text-dark" style={{ fontSize: "0.72rem" }}>
+                        <span className="badge bg-warning text-dark" style={{ fontSize: "0.65rem" }}>
                           PENDING APPROVAL
                         </span>
                       </td>
-                      <td>
-                        <span className="text-dark">{agent.email}</span>
-                      </td>
-                      <td>
-                        <span className="text-muted">{agent.mobile || "N/A"}</span>
-                      </td>
+                      <td>{agent.email}</td>
+                      <td className="text-muted">{agent.mobile || "N/A"}</td>
                       <td>
                         {agent.isEmailVerified ? (
                           <span className="badge bg-success-subtle text-success border border-success-subtle">
-                            <i className="bi bi-check-circle-fill me-1" /> Email Verified
+                            <i className="bi bi-check-circle-fill me-1" /> Verified
                           </span>
                         ) : (
                           <span className="badge bg-secondary-subtle text-secondary border">
-                            <i className="bi bi-clock me-1" /> Unverified Email
+                            <i className="bi bi-clock me-1" /> Unverified
                           </span>
                         )}
                       </td>
-                      <td className="text-muted small">
-                        {agent.createdAt ? new Date(agent.createdAt).toLocaleDateString() : "Recently"}
-                      </td>
+                      <td className="text-muted">{formatDateTime(agent.createdAt)}</td>
                       <td className="text-end px-3">
                         <div className="d-flex align-items-center justify-content-end gap-2">
                           <button
@@ -303,7 +340,7 @@ export function UsersView({ searchQuery: globalSearch = "" }) {
                             onClick={() => handleApproveAgent(agent.id, agent.name)}
                           >
                             <i className="bi bi-check-lg" />
-                            <span>{actionLoadingId === agent.id ? "Approving..." : "Approve Agent"}</span>
+                            <span>{actionLoadingId === agent.id ? "Approving..." : "Approve"}</span>
                           </button>
                           <button
                             type="button"
@@ -336,11 +373,11 @@ export function UsersView({ searchQuery: globalSearch = "" }) {
           style={{ backgroundColor: "rgba(0,0,0,0.55)", zIndex: 1060 }}
         >
           <div className="modal-dialog modal-dialog-centered">
-            <div className="modal-content border-0 shadow-lg rounded-4 p-4">
+            <div className="modal-content border-0 shadow-lg rounded-4 p-3">
               <div className="modal-header border-0 pb-0">
-                <h5 className="modal-title fw-bold text-danger d-flex align-items-center gap-2">
+                <h6 className="modal-title fw-bold text-danger d-flex align-items-center gap-2">
                   <i className="bi bi-shield-x" /> Reject Agent Verification
-                </h5>
+                </h6>
                 <button
                   type="button"
                   className="btn-close"
@@ -349,8 +386,8 @@ export function UsersView({ searchQuery: globalSearch = "" }) {
               </div>
               <form onSubmit={handleRejectAgent}>
                 <div className="modal-body py-3">
-                  <p className="text-muted small mb-3">
-                    Are you sure you want to decline verification for <strong>{rejectingAgent.name}</strong> ({rejectingAgent.email})?
+                  <p className="text-muted small mb-2">
+                    Decline verification for <strong>{rejectingAgent.name}</strong> ({rejectingAgent.email})?
                   </p>
                   <label className="form-label small fw-bold text-dark">
                     Reason for Rejection (Optional)
@@ -366,7 +403,7 @@ export function UsersView({ searchQuery: globalSearch = "" }) {
                 <div className="modal-footer border-0 pt-0 d-flex justify-content-end gap-2">
                   <button
                     type="button"
-                    className="btn btn-light rounded-pill px-3"
+                    className="btn btn-sm btn-light rounded-pill px-3"
                     onClick={() => setRejectingAgent(null)}
                   >
                     Cancel
@@ -374,7 +411,7 @@ export function UsersView({ searchQuery: globalSearch = "" }) {
                   <button
                     type="submit"
                     disabled={actionLoadingId === rejectingAgent.id}
-                    className="btn btn-danger rounded-pill px-4 fw-bold"
+                    className="btn btn-sm btn-danger rounded-pill px-4 fw-bold"
                   >
                     {actionLoadingId === rejectingAgent.id ? "Rejecting..." : "Confirm Rejection"}
                   </button>
@@ -385,13 +422,19 @@ export function UsersView({ searchQuery: globalSearch = "" }) {
         </div>
       )}
 
+      {/* Header Bar */}
       <div className="users-header-bar">
         <div className="users-header-title-box">
           <h1>
-            <i className="bi bi-people-fill" /> Registered Users & Login Activity
+            <i className="bi bi-people-fill" /> Live Website Users (Tourists & Agents)
           </h1>
           <p>
-            Monitor user account activity, real-time login sessions, IP addresses, devices, and security audits.
+            Real-time directory of registered tourists and travel agents, including who is currently logged in on the website.
+            {lastSyncedAt && (
+              <span className="ms-2 text-success fw-semibold">
+                • Synced {lastSyncedAt.toLocaleTimeString("en-IN")}
+              </span>
+            )}
           </p>
         </div>
 
@@ -399,8 +442,11 @@ export function UsersView({ searchQuery: globalSearch = "" }) {
           <button
             type="button"
             className="btn-secondary-white"
-            onClick={() => triggerToast("User session data refreshed!")}
-            title="Refresh login status"
+            onClick={() => {
+              loadUsersFromBackend(false);
+              triggerToast("Live user data refreshed!");
+            }}
+            title="Refresh live user data"
           >
             <i className="bi bi-arrow-clockwise" /> Refresh
           </button>
@@ -409,68 +455,112 @@ export function UsersView({ searchQuery: globalSearch = "" }) {
             className="btn-primary-red"
             onClick={handleExportCSV}
           >
-            <i className="bi bi-download" /> Export Audit Log
+            <i className="bi bi-download" /> Export CSV
           </button>
         </div>
       </div>
 
-      {/* KPI Cards Row */}
+      {/* KPI Cards Row (100% Live Data) */}
       <div className="users-stats-grid">
-        <div className="users-stat-card">
+        <div
+          className="users-stat-card"
+          style={{ cursor: "pointer" }}
+          onClick={() => {
+            setRoleFilter("ALL");
+            setSessionFilter("ALL");
+            setStatusFilter("ALL");
+          }}
+        >
           <div className="users-stat-icon-wrap icon-blue-soft">
             <i className="bi bi-people" />
           </div>
           <div className="users-stat-content">
-            <span className="users-stat-label">Total Users</span>
-            <span className="users-stat-value">{totalUsersCount.toLocaleString()}</span>
-            <span className="users-stat-sub">+138 new this month</span>
+            <span className="users-stat-label">Total Registered</span>
+            <span className="users-stat-value">{metrics.totalRegistered}</span>
+            <span className="users-stat-sub">Live website accounts</span>
           </div>
         </div>
 
-        <div className="users-stat-card">
+        <div
+          className="users-stat-card"
+          style={{ cursor: "pointer" }}
+          onClick={() => {
+            setRoleFilter("ALL");
+            setSessionFilter("LOGGED_IN");
+            setStatusFilter("ALL");
+          }}
+        >
           <div className="users-stat-icon-wrap icon-emerald-soft">
             <i className="bi bi-broadcast" />
           </div>
           <div className="users-stat-content">
-            <span className="users-stat-label">Online Right Now</span>
+            <span className="users-stat-label">Logged In Now</span>
             <span className="users-stat-value" style={{ color: "#059669" }}>
               <span className="online-pulse-dot" />
-              {onlineNowCount} Active
+              {metrics.loggedInNow} Online
             </span>
-            <span className="users-stat-sub">Live sessions</span>
+            <span className="users-stat-sub">Active website sessions</span>
           </div>
         </div>
 
-        <div className="users-stat-card">
+        <div
+          className="users-stat-card"
+          style={{ cursor: "pointer" }}
+          onClick={() => {
+            setRoleFilter("USER");
+            setSessionFilter("ALL");
+            setStatusFilter("ALL");
+          }}
+        >
           <div className="users-stat-icon-wrap icon-amber-soft">
-            <i className="bi bi-calendar2-check" />
+            <i className="bi bi-luggage-fill" />
           </div>
           <div className="users-stat-content">
-            <span className="users-stat-label">Active Today</span>
-            <span className="users-stat-value">{activeTodayCount}</span>
-            <span className="users-stat-sub">Logged in past 24h</span>
+            <span className="users-stat-label">Tourists</span>
+            <span className="users-stat-value">{metrics.touristsCount}</span>
+            <span className="users-stat-sub">Registered travelers</span>
           </div>
         </div>
 
-        <div className="users-stat-card">
+        <div
+          className="users-stat-card"
+          style={{ cursor: "pointer" }}
+          onClick={() => {
+            setRoleFilter("AGENT");
+            setSessionFilter("ALL");
+            setStatusFilter("ALL");
+          }}
+        >
           <div className="users-stat-icon-wrap icon-purple-soft">
-            <i className="bi bi-google" />
+            <i className="bi bi-briefcase-fill" />
           </div>
           <div className="users-stat-content">
-            <span className="users-stat-label">OAuth Logins</span>
-            <span className="users-stat-value">68%</span>
-            <span className="users-stat-sub">Via Google Account</span>
+            <span className="users-stat-label">Agents</span>
+            <span className="users-stat-value">{metrics.agentsCount}</span>
+            <span className="users-stat-sub">
+              {pendingAgents.length > 0 ? `${pendingAgents.length} pending approval` : "Travel partners"}
+            </span>
           </div>
         </div>
 
-        <div className="users-stat-card">
+        <div
+          className="users-stat-card"
+          style={{ cursor: "pointer" }}
+          onClick={() => {
+            setRoleFilter("ALL");
+            setSessionFilter("ALL");
+            setStatusFilter("SUSPENDED");
+          }}
+        >
           <div className="users-stat-icon-wrap icon-rose-soft">
             <i className="bi bi-shield-slash" />
           </div>
           <div className="users-stat-content">
             <span className="users-stat-label">Suspended</span>
-            <span className="users-stat-value" style={{ color: "#e11d48" }}>{suspendedCount}</span>
-            <span className="users-stat-sub">Security flags</span>
+            <span className="users-stat-value" style={{ color: "#e11d48" }}>
+              {metrics.suspendedCount}
+            </span>
+            <span className="users-stat-sub">Restricted accounts</span>
           </div>
         </div>
       </div>
@@ -482,7 +572,7 @@ export function UsersView({ searchQuery: globalSearch = "" }) {
           <input
             type="text"
             className="users-search-input"
-            placeholder="Search by name, email, phone, IP or city..."
+            placeholder="Search by name, email, mobile, IP, tourist or agent..."
             value={localSearch}
             onChange={(e) => setLocalSearch(e.target.value)}
           />
@@ -491,274 +581,265 @@ export function UsersView({ searchQuery: globalSearch = "" }) {
         <div className="users-filters-group">
           <select
             className="users-filter-select"
-            value={sessionFilter}
-            onChange={(e) => setSessionFilter(e.target.value)}
-          >
-            <option value="All">All Sessions</option>
-            <option value="Online Now">Online Now</option>
-            <option value="Active Today">Active Today</option>
-            <option value="Offline">Offline</option>
-          </select>
-
-          <select
-            className="users-filter-select"
-            value={deviceFilter}
-            onChange={(e) => setDeviceFilter(e.target.value)}
-          >
-            <option value="All">All Devices</option>
-            <option value="Desktop">Desktop</option>
-            <option value="Mobile">Mobile</option>
-            <option value="Tablet">Tablet</option>
-          </select>
-
-          <select
-            className="users-filter-select"
-            value={authFilter}
-            onChange={(e) => setAuthFilter(e.target.value)}
-          >
-            <option value="All">All Auth Methods</option>
-            <option value="Google">Google OAuth</option>
-            <option value="OTP">Mobile OTP</option>
-            <option value="Email">Email Password</option>
-          </select>
-
-          <select
-            className="users-filter-select"
             value={roleFilter}
             onChange={(e) => setRoleFilter(e.target.value)}
           >
-            <option value="All">All Roles</option>
-            <option value="Regular Traveler">Regular Traveler</option>
-            <option value="VIP Traveler">VIP Traveler</option>
-            <option value="Corporate Member">Corporate Member</option>
-            <option value="Frequent Explorer">Frequent Explorer</option>
+            <option value="ALL">All Types (Tourists & Agents)</option>
+            <option value="USER">Tourists Only</option>
+            <option value="AGENT">Agents Only</option>
+          </select>
+
+          <select
+            className="users-filter-select"
+            value={sessionFilter}
+            onChange={(e) => setSessionFilter(e.target.value)}
+          >
+            <option value="ALL">All Login States</option>
+            <option value="LOGGED_IN">Logged In Now</option>
+            <option value="OFFLINE">Offline / Registered</option>
+          </select>
+
+          <select
+            className="users-filter-select"
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+          >
+            <option value="ALL">All Account Statuses</option>
+            <option value="ACTIVE">Active</option>
+            <option value="PENDING_APPROVAL">Pending Approval</option>
+            <option value="PENDING_VERIFICATION">Unverified Email</option>
+            <option value="SUSPENDED">Suspended</option>
+            <option value="REJECTED">Rejected</option>
           </select>
         </div>
       </div>
 
-      {/* Users & Logins Table */}
+      {/* Users Table */}
       <div className="users-table-card">
-        <div className="users-table-wrapper">
-          <table className="users-custom-table">
-            <thead>
-              <tr>
-                <th>User Details</th>
-                <th>Contact & Location</th>
-                <th>Last Login Time</th>
-                <th>IP Address & ISP</th>
-                <th>Device & OS</th>
-                <th>Auth Method</th>
-                <th>Bookings / Spend</th>
-                <th>Account Status</th>
-                <th style={{ textAlign: "right" }}>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredUsers.length === 0 ? (
+        {loading ? (
+          <div className="text-center py-5">
+            <div className="spinner-border spinner-border-sm text-danger me-2" role="status" />
+            <span className="text-muted">Loading live registered users from database...</span>
+          </div>
+        ) : error ? (
+          <div className="alert alert-danger m-3 d-flex align-items-center justify-content-between">
+            <div>
+              <i className="bi bi-exclamation-triangle-fill me-2" />
+              <strong>Error:</strong> {error}
+            </div>
+            <button
+              type="button"
+              className="btn btn-sm btn-outline-danger"
+              onClick={() => loadUsersFromBackend(false)}
+            >
+              Retry
+            </button>
+          </div>
+        ) : (
+          <div className="users-table-wrapper">
+            <table className="users-custom-table">
+              <thead>
                 <tr>
-                  <td colSpan="9" style={{ textAlign: "center", padding: "3rem", color: "#64748b" }}>
-                    <i className="bi bi-person-x" style={{ fontSize: "2rem", display: "block", marginBottom: "8px" }} />
-                    No registered users match your search criteria.
-                  </td>
+                  <th>User Details</th>
+                  <th>Registered As</th>
+                  <th>Mobile</th>
+                  <th>Live Session</th>
+                  <th>Last Login & IP</th>
+                  <th>Device</th>
+                  <th>Registered On</th>
+                  <th>Account Status</th>
+                  <th style={{ textAlign: "right" }}>Actions</th>
                 </tr>
-              ) : (
-                filteredUsers.map((user) => {
-                  const isOnline = user.lastLogin.sessionStatus === "Online Now";
-                  const roleClass = user.role.includes("VIP")
-                    ? "role-vip"
-                    : user.role.includes("Corporate")
-                    ? "role-corporate"
-                    : "role-regular";
+              </thead>
+              <tbody>
+                {filteredUsers.length === 0 ? (
+                  <tr>
+                    <td colSpan="9" style={{ textAlign: "center", padding: "2.5rem", color: "#64748b" }}>
+                      <i className="bi bi-person-x" style={{ fontSize: "1.6rem", display: "block", marginBottom: "6px" }} />
+                      No registered tourists or agents match your current filters.
+                    </td>
+                  </tr>
+                ) : (
+                  filteredUsers.map((user) => {
+                    const isAgent = (user.role || "").toUpperCase() === "AGENT";
+                    const isOnline = Boolean(user.isLoggedIn);
+                    const statusMeta = formatAccountStatus(user.accountStatus);
+                    const initials = (user.name || user.email || "U")
+                      .split(" ")
+                      .map((p) => p[0])
+                      .join("")
+                      .slice(0, 2)
+                      .toUpperCase();
 
-                  return (
-                    <tr key={user.id}>
-                      {/* User Profile */}
-                      <td>
-                        <div className="user-profile-cell">
-                          {user.avatar ? (
-                            <img
-                              src={user.avatar}
-                              alt={user.name}
-                              className="user-avatar-img"
-                            />
-                          ) : (
-                            <div className="user-avatar-fallback">
-                              {user.name.slice(0, 2).toUpperCase()}
+                    return (
+                      <tr key={user.id}>
+                        {/* User Details */}
+                        <td>
+                          <div className="user-profile-cell">
+                            <div className="user-avatar-fallback">{initials}</div>
+                            <div className="user-info-text">
+                              <span className="user-name-title">{user.name || "Unnamed User"}</span>
+                              <span className="user-email-text">{user.email}</span>
+                              <span
+                                style={{
+                                  fontSize: "0.68rem",
+                                  color: user.isEmailVerified ? "#059669" : "#d97706",
+                                  fontWeight: 600,
+                                }}
+                              >
+                                <i
+                                  className={`bi ${
+                                    user.isEmailVerified ? "bi-patch-check-fill" : "bi-clock"
+                                  } me-1`}
+                                />
+                                {user.isEmailVerified ? "Email Verified" : "Email Unverified"}
+                              </span>
                             </div>
-                          )}
-                          <div className="user-info-text">
-                            <span className="user-name-title">{user.name}</span>
-                            <span className="user-email-text">{user.email}</span>
-                            <span className={`user-role-pill ${roleClass}`}>{user.role}</span>
                           </div>
-                        </div>
-                      </td>
+                        </td>
 
-                      {/* Contact & Location */}
-                      <td>
-                        <div style={{ fontSize: "0.825rem", fontWeight: 600, color: "#0f172a" }}>
-                          <a href={`tel:${user.phone}`} style={{ color: "inherit", textDecoration: "none" }}>
-                            <i className="bi bi-telephone-fill" style={{ color: "#2563eb", marginRight: 5 }} />
-                            {user.phone}
-                          </a>
-                        </div>
-                        <div style={{ fontSize: "0.75rem", color: "#64748b", marginTop: 2 }}>
-                          <i className="bi bi-geo-alt-fill" style={{ color: "#e11d48", marginRight: 4 }} />
-                          {user.city}, {user.state}
-                        </div>
-                      </td>
-
-                      {/* Last Login Time */}
-                      <td>
-                        <div className="last-login-cell">
-                          <div className="last-login-main">
-                            {isOnline && <span className="online-pulse-dot" />}
-                            <span>{user.lastLogin.timeAgo}</span>
-                          </div>
-                          <span className="last-login-date">{user.lastLogin.timestamp}</span>
-                        </div>
-                      </td>
-
-                      {/* IP Address & ISP */}
-                      <td>
-                        <div className="ip-info-box">
-                          <div className="ip-address-row">
-                            <span>{user.lastLogin.ipAddress}</span>
-                            <button
-                              type="button"
-                              className="ip-copy-btn"
-                              onClick={() => handleCopyIP(user.lastLogin.ipAddress)}
-                              title="Copy IP Address"
-                            >
-                              <i className="bi bi-copy" />
-                            </button>
-                          </div>
-                          <span className="ip-geo-text">
-                            <i className="bi bi-globe" />
-                            {user.lastLogin.location}
+                        {/* Registered As: Agent or Tourist */}
+                        <td>
+                          <span className={`user-role-pill ${isAgent ? "role-corporate" : "role-regular"}`}>
+                            <i className={`bi ${isAgent ? "bi-briefcase-fill" : "bi-luggage-fill"} me-1`} />
+                            {isAgent ? "Agent" : "Tourist"}
                           </span>
-                          <span style={{ fontSize: "0.7rem", color: "#94a3b8" }}>
-                            {user.lastLogin.isp}
-                          </span>
-                        </div>
-                      </td>
+                        </td>
 
-                      {/* Device & OS */}
-                      <td>
-                        <div className="device-badge-box">
-                          <div className="device-icon-circle">
-                            <i
-                              className={
-                                user.lastLogin.deviceType === "Mobile"
-                                  ? "bi bi-phone"
-                                  : user.lastLogin.deviceType === "Tablet"
-                                  ? "bi bi-tablet"
-                                  : "bi bi-laptop"
-                              }
-                            />
+                        {/* Mobile */}
+                        <td>
+                          <div style={{ fontWeight: 600, color: "#0f172a" }}>
+                            <a href={`tel:${user.mobile}`} style={{ color: "inherit", textDecoration: "none" }}>
+                              <i className="bi bi-telephone-fill" style={{ color: "#2563eb", marginRight: 5 }} />
+                              {user.mobile || "—"}
+                            </a>
                           </div>
-                          <div>
-                            <div style={{ fontWeight: 600, fontSize: "0.825rem" }}>
-                              {user.lastLogin.device}
-                            </div>
-                            <span style={{ fontSize: "0.72rem", color: "#64748b" }}>
-                              {user.lastLogin.os}
+                        </td>
+
+                        {/* Live Session Status */}
+                        <td>
+                          {isOnline ? (
+                            <span className="acc-status-badge status-active">
+                              <span className="online-pulse-dot" style={{ width: 7, height: 7 }} />
+                              Logged In
                             </span>
+                          ) : (
+                            <span
+                              className="acc-status-badge"
+                              style={{ background: "#f1f5f9", color: "#64748b" }}
+                            >
+                              Offline
+                            </span>
+                          )}
+                        </td>
+
+                        {/* Last Login & IP */}
+                        <td>
+                          <div className="last-login-cell">
+                            <div className="last-login-main">
+                              <span>{formatRelativeTime(user.lastLoginAt)}</span>
+                            </div>
+                            <span className="last-login-date">
+                              {user.lastLoginAt ? formatDateTime(user.lastLoginAt) : "Registered only"}
+                            </span>
+                            {user.ipAddress && user.ipAddress !== "—" && (
+                              <div className="ip-address-row mt-1">
+                                <span>{user.ipAddress}</span>
+                                <button
+                                  type="button"
+                                  className="ip-copy-btn"
+                                  onClick={() => handleCopyIP(user.ipAddress)}
+                                  title="Copy IP Address"
+                                >
+                                  <i className="bi bi-copy" />
+                                </button>
+                              </div>
+                            )}
                           </div>
-                        </div>
-                      </td>
+                        </td>
 
-                      {/* Auth Method */}
-                      <td>
-                        <span
-                          className={`auth-badge ${
-                            user.lastLogin.authMethod.includes("Google")
-                              ? "auth-google"
-                              : user.lastLogin.authMethod.includes("OTP")
-                              ? "auth-otp"
-                              : "auth-email"
-                          }`}
-                        >
-                          <i
-                            className={
-                              user.lastLogin.authMethod.includes("Google")
-                                ? "bi bi-google"
-                                : user.lastLogin.authMethod.includes("OTP")
-                                ? "bi bi-chat-left-dots"
-                                : "bi bi-key-fill"
-                            }
-                          />
-                          {user.lastLogin.authMethod}
-                        </span>
-                      </td>
+                        {/* Device */}
+                        <td>
+                          <div className="device-badge-box">
+                            <div className="device-icon-circle">
+                              <i
+                                className={
+                                  user.deviceType === "Mobile"
+                                    ? "bi bi-phone"
+                                    : user.deviceType === "Tablet"
+                                    ? "bi bi-tablet"
+                                    : "bi bi-laptop"
+                                }
+                              />
+                            </div>
+                            <div>
+                              <div style={{ fontWeight: 600 }}>{user.device || "—"}</div>
+                              <span style={{ fontSize: "0.7rem", color: "#64748b" }}>{user.os || "—"}</span>
+                            </div>
+                          </div>
+                        </td>
 
-                      {/* Bookings & Spend */}
-                      <td>
-                        <div style={{ fontWeight: 700, color: "#0f172a" }}>
-                          {user.totalBookings} Bookings
-                        </div>
-                        <span style={{ fontSize: "0.75rem", color: "#059669", fontWeight: 600 }}>
-                          ₹{user.totalSpent.toLocaleString("en-IN")} spent
-                        </span>
-                      </td>
+                        {/* Registered On */}
+                        <td>
+                          <div style={{ fontWeight: 600, color: "#334155" }}>
+                            {formatDateTime(user.createdAt)}
+                          </div>
+                        </td>
 
-                      {/* Status */}
-                      <td>
-                        <span
-                          className={`acc-status-badge ${
-                            user.accountStatus === "Active" ? "status-active" : "status-suspended"
-                          }`}
-                        >
-                          {user.accountStatus}
-                        </span>
-                      </td>
+                        {/* Account Status */}
+                        <td>
+                          <span className={`acc-status-badge ${statusMeta.cls}`}>{statusMeta.label}</span>
+                        </td>
 
-                      {/* Actions */}
-                      <td style={{ textAlign: "right" }}>
-                        <div className="users-action-btn-group">
-                          <button
-                            type="button"
-                            className="btn-user-action primary"
-                            onClick={() => setAuditUser(user)}
-                            title="View Login History & Audit"
-                          >
-                            <i className="bi bi-clock-history" />
-                          </button>
-                          {isOnline && (
+                        {/* Actions */}
+                        <td style={{ textAlign: "right" }}>
+                          <div className="users-action-btn-group">
                             <button
                               type="button"
-                              className="btn-user-action danger"
-                              onClick={() => handleTerminateSession(user.id, user.name)}
-                              title="Terminate Session (Force Logout)"
+                              className="btn-user-action primary"
+                              onClick={() => setAuditUser(user)}
+                              title="View Login History & Details"
                             >
-                              <i className="bi bi-box-arrow-right" />
+                              <i className="bi bi-clock-history" />
                             </button>
-                          )}
-                          <button
-                            type="button"
-                            className="btn-user-action"
-                            onClick={() => handleResetPassword(user.name, user.email)}
-                            title="Send Password Reset Link"
-                          >
-                            <i className="bi bi-envelope-at" />
-                          </button>
-                          <button
-                            type="button"
-                            className={`btn-user-action ${user.accountStatus === "Active" ? "danger" : "primary"}`}
-                            onClick={() => handleToggleSuspend(user.id, user.accountStatus, user.name)}
-                            title={user.accountStatus === "Active" ? "Suspend Account" : "Activate Account"}
-                          >
-                            <i className={user.accountStatus === "Active" ? "bi bi-person-x" : "bi bi-person-check"} />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
+                            {isOnline && (
+                              <button
+                                type="button"
+                                className="btn-user-action danger"
+                                disabled={actionLoadingId === user.id}
+                                onClick={() => handleTerminateSession(user.id, user.name)}
+                                title="End Active Session"
+                              >
+                                <i className="bi bi-box-arrow-right" />
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              className={`btn-user-action ${
+                                user.accountStatus === "SUSPENDED" ? "primary" : "danger"
+                              }`}
+                              disabled={actionLoadingId === user.id}
+                              onClick={() => handleToggleSuspend(user)}
+                              title={user.accountStatus === "SUSPENDED" ? "Activate Account" : "Suspend Account"}
+                            >
+                              <i
+                                className={
+                                  user.accountStatus === "SUSPENDED"
+                                    ? "bi bi-person-check"
+                                    : "bi bi-person-x"
+                                }
+                              />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
 
       {/* Login History & Security Audit Modal */}
@@ -771,8 +852,10 @@ export function UsersView({ searchQuery: globalSearch = "" }) {
                   <i className="bi bi-shield-check" />
                 </div>
                 <div>
-                  <h3>Login History & Security Audit</h3>
-                  <p>{auditUser.name} ({auditUser.email})</p>
+                  <h3>User Session & Account Audit</h3>
+                  <p>
+                    {auditUser.name} ({auditUser.email})
+                  </p>
                 </div>
               </div>
               <button
@@ -786,88 +869,68 @@ export function UsersView({ searchQuery: globalSearch = "" }) {
 
             <div className="audit-modal-body">
               <div className="audit-user-header">
-                {auditUser.avatar && (
-                  <img
-                    src={auditUser.avatar}
-                    alt={auditUser.name}
-                    className="user-avatar-img"
-                    style={{ width: 48, height: 48 }}
-                  />
-                )}
+                <div className="user-avatar-fallback" style={{ width: 40, height: 40 }}>
+                  {(auditUser.name || "U").slice(0, 2).toUpperCase()}
+                </div>
                 <div>
-                  <div style={{ fontWeight: 800, fontSize: "1rem", color: "#0f172a" }}>
-                    {auditUser.name}
+                  <div style={{ fontWeight: 700, color: "#0f172a" }}>
+                    {auditUser.name}{" "}
+                    <span className="badge bg-light text-dark border ms-1">
+                      {(auditUser.role || "").toUpperCase() === "AGENT" ? "Agent" : "Tourist"}
+                    </span>
                   </div>
-                  <div style={{ fontSize: "0.8rem", color: "#64748b" }}>
-                    User ID: {auditUser.id} • Registered: {auditUser.registeredDate}
+                  <div style={{ fontSize: "0.75rem", color: "#64748b" }}>
+                    {auditUser.email} • {auditUser.mobile}
                   </div>
                 </div>
               </div>
 
-              <h4 style={{ fontSize: "0.875rem", fontWeight: 700, color: "#0f172a", marginBottom: "10px" }}>
-                Recent Login Sessions (Last 30 Days):
-              </h4>
-
-              <div className="audit-timeline-list">
-                {auditUser.loginHistory.map((item) => (
-                  <div key={item.id} className="audit-log-item">
-                    <div className="audit-log-left">
-                      <div className="audit-log-time">
-                        <i className="bi bi-clock" style={{ marginRight: 6, color: "#e11d48" }} />
-                        {item.timestamp}
+              <div className="audit-timeline-title">Recent Login & Session Events</div>
+              {auditUser.loginHistory && auditUser.loginHistory.length > 0 ? (
+                <div className="audit-history-list">
+                  {auditUser.loginHistory.map((item, idx) => (
+                    <div key={idx} className="audit-history-item">
+                      <div>
+                        <div style={{ fontWeight: 600, color: "#0f172a" }}>
+                          {formatDateTime(item.timestamp)}
+                        </div>
+                        <div style={{ fontSize: "0.72rem", color: "#64748b" }}>
+                          {item.device} • IP: {item.ipAddress}
+                        </div>
                       </div>
-                      <div className="audit-log-meta">
-                        <span><strong>IP:</strong> {item.ip}</span>
-                        <span><strong>Location:</strong> {item.location}</span>
-                        <span><strong>Device:</strong> {item.device}</span>
-                      </div>
-                    </div>
-                    <div>
                       <span
-                        className={`audit-log-status-tag ${
-                          item.status === "Success"
-                            ? "status-success"
-                            : item.status.includes("Flagged")
-                            ? "status-flagged"
-                            : "status-failed"
+                        className={`acc-status-badge ${
+                          item.status === "Success" ? "status-active" : "status-suspended"
                         }`}
                       >
                         {item.status}
                       </span>
                     </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            <div className="booking-modal-footer">
-              <button
-                type="button"
-                className="btn-secondary-white"
-                onClick={() => setAuditUser(null)}
-              >
-                Close Audit
-              </button>
-              <button
-                type="button"
-                className="btn-primary-red"
-                onClick={() => {
-                  handleTerminateSession(auditUser.id, auditUser.name);
-                  setAuditUser(null);
-                }}
-              >
-                <i className="bi bi-box-arrow-right" /> Force Logout All Devices
-              </button>
+                  ))}
+                </div>
+              ) : (
+                <div className="text-muted small py-3 text-center bg-light rounded-3">
+                  No login sessions recorded yet. User has registered on {formatDateTime(auditUser.createdAt)}.
+                </div>
+              )}
             </div>
           </div>
         </div>
       )}
 
-      {/* Floating Action Toast */}
+      {/* Toast Feedback */}
       {showToast && (
-        <div className="floating-toast-alert">
-          <i className="bi bi-check-circle-fill" />
-          <span>{toastMessage}</span>
+        <div className="position-fixed bottom-0 end-0 p-3" style={{ zIndex: 9999 }}>
+          <div className="toast show align-items-center text-white bg-dark border-0 shadow-lg" role="alert">
+            <div className="d-flex">
+              <div className="toast-body">{toastMessage}</div>
+              <button
+                type="button"
+                className="btn-close btn-close-white me-2 m-auto"
+                onClick={() => setShowToast(false)}
+              />
+            </div>
+          </div>
         </div>
       )}
     </div>
