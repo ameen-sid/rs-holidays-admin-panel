@@ -633,7 +633,6 @@ export function CustomerBookingsView({
                 className="btn btn-danger btn-sm fw-semibold"
                 onClick={openCreateModal}
               >
-                {/* <i className="bi bi-plus-lg me-1" /> */}
                 Create Customer Booking
               </button>
             )}

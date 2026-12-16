@@ -56,7 +56,6 @@ export function Navbar({ searchQuery, setSearchQuery }) {
             aria-label="Notifications"
           >
             <i className="bi bi-bell" />
-            <span className="notification-badge-dot" />
           </button>
 
           {showNotifications && (
@@ -72,13 +71,9 @@ export function Navbar({ searchQuery, setSearchQuery }) {
                 }}
               >
                 <span>Recent Notifications</span>
-                <span style={{ fontSize: "0.75rem", color: "#e11d48" }}>
-                  Live API
-                </span>
               </div>
-              <div style={{ padding: "8px 16px", fontSize: "0.8rem", color: "#475569" }}>
-                <p style={{ margin: "4px 0", fontWeight: 600 }}>Backend API Connected</p>
-                <span style={{ fontSize: "0.72rem", color: "#94a3b8" }}>http://localhost:5000/api</span>
+              <div style={{ padding: "16px", fontSize: "0.8rem", color: "#94a3b8", textAlign: "center" }}>
+                No notifications
               </div>
             </div>
           )}
@@ -111,7 +106,7 @@ export function Navbar({ searchQuery, setSearchQuery }) {
                   {currentUser?.name || "RS Holidays Admin"}
                 </div>
                 <div style={{ fontSize: "0.75rem", color: "#64748b" }}>
-                  {currentUser?.email || "admin@rsholidays.com"}
+                  {currentUser?.email || ""}
                 </div>
                 <span className="badge bg-danger mt-1" style={{ fontSize: "10px" }}>
                   {currentUser?.role || "ADMIN"}

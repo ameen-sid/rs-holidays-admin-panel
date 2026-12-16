@@ -1,32 +1,109 @@
-import { useState, useMemo, useEffect } from "react";
-import {
-  initialCoupons,
-  discountTypes,
-  couponStatusOptions,
-  formatCurrency,
-} from "../data/couponsData";
-import { initialPackages } from "../data/packagesData";
+import { useState, useMemo, useEffect, useCallback } from "react";
+import { packagesApi, couponsApi } from "../services/api";
 import "../styles/Coupons.css";
+
+const discountTypes = ["Percentage", "Fixed"];
+const couponStatusOptions = ["All", "Active", "Inactive", "Expired"];
+
+const formatCurrency = (val) => {
+  if (val === undefined || val === null || isNaN(val)) return "₹0";
+  return new Intl.NumberFormat("en-IN", {
+    style: "currency",
+    currency: "INR",
+    maximumFractionDigits: 0,
+  }).format(val);
+};
+
+const toDateInput = (val) => {
+  if (!val) return "";
+  const d = new Date(val);
+  return isNaN(d.getTime()) ? "" : d.toISOString().slice(0, 10);
+};
+
+const mapBackendCoupon = (c) => {
+  const now = new Date();
+  const isExpired = c.validUntil && new Date(c.validUntil) < now;
+  const status = !c.isActive ? "Inactive" : isExpired ? "Expired" : "Active";
+  const linkedPackages = Array.isArray(c.applicablePackages) ? c.applicablePackages : [];
+  const applicablePackageNames = c.isApplicableToAll
+    ? ["All Packages"]
+    : linkedPackages.map((ap) => ap.package?.packageName || `Package #${ap.packageId}`);
+  const applicablePackageIds = c.isApplicableToAll
+    ? []
+    : linkedPackages.map((ap) => ap.packageId);
+
+  return {
+    id: c.id,
+    code: c.couponCode,
+    title: c.title,
+    description: c.description || "",
+    discountType: c.discountType === "FIXED" ? "Fixed" : "Percentage",
+    discountValue: Number(c.discountAmount ?? 0),
+    maxDiscount: Number(c.maxBookingAmount ?? 0),
+    minBookingAmount: Number(c.minBookingAmount ?? 0),
+    applicablePackages: applicablePackageNames,
+    applicablePackageIds,
+    allPackages: Boolean(c.isApplicableToAll),
+    startDate: toDateInput(c.validFrom),
+    endDate: toDateInput(c.validUntil),
+    usageLimit: Number(c.redemptionLimit ?? 0),
+    usedCount: Number(c.usageLimit ?? 0),
+    perUserLimit: 1,
+    status,
+    isActive: Boolean(c.isActive),
+  };
+};
 
 const getInitialFormState = () => ({
   code: "",
   title: "",
   description: "",
   discountType: "Percentage",
-  discountValue: 20,
-  maxDiscount: 5000,
-  minBookingAmount: 15000,
+  discountValue: "",
+  maxDiscount: "",
+  minBookingAmount: "",
   allPackages: true,
   selectedPackages: ["All Packages"],
-  startDate: "2026-10-01",
-  endDate: "2026-12-31",
-  usageLimit: 100,
+  selectedPackageIds: [],
+  startDate: "",
+  endDate: "",
+  usageLimit: "",
   perUserLimit: 1,
   status: "Active",
 });
 
 export function CouponsView({ currentView, setCurrentView, searchQuery: globalSearch = "" }) {
-  const [coupons, setCoupons] = useState(initialCoupons);
+  const [coupons, setCoupons] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+  const [availablePackages, setAvailablePackages] = useState([]);
+
+  const loadCoupons = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await couponsApi.getAll({ limit: 100 });
+      if (res?.success && Array.isArray(res.data)) {
+        setCoupons(res.data.map(mapBackendCoupon));
+      } else {
+        setCoupons([]);
+      }
+    } catch (err) {
+      console.error("Failed to load coupons:", err);
+      setCoupons([]);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadCoupons();
+    packagesApi
+      .getAll({ limit: 100 })
+      .then((res) => {
+        if (Array.isArray(res?.data)) setAvailablePackages(res.data);
+      })
+      .catch(() => setAvailablePackages([]));
+  }, [loadCoupons]);
 
   // Filters
   const [localSearch, setLocalSearch] = useState("");
@@ -69,8 +146,9 @@ export function CouponsView({ currentView, setCurrentView, searchQuery: globalSe
       discountValue: coupon.discountValue,
       maxDiscount: coupon.maxDiscount,
       minBookingAmount: coupon.minBookingAmount,
-      allPackages: coupon.applicablePackages.includes("All Packages"),
+      allPackages: coupon.allPackages ?? coupon.applicablePackages.includes("All Packages"),
       selectedPackages: coupon.applicablePackages,
+      selectedPackageIds: coupon.applicablePackageIds || [],
       startDate: coupon.startDate,
       endDate: coupon.endDate,
       usageLimit: coupon.usageLimit,
@@ -98,24 +176,34 @@ export function CouponsView({ currentView, setCurrentView, searchQuery: globalSe
   };
 
   const handleAddPackageFromSelect = (e) => {
-    const pkgName = e.target.value;
-    if (!pkgName) return;
-    const cleanCurrent = (formData.selectedPackages || []).filter((p) => p !== "All Packages");
-    if (!cleanCurrent.includes(pkgName)) {
+    const pkgId = Number(e.target.value);
+    if (!pkgId) return;
+    const found = availablePackages.find((p) => p.id === pkgId);
+    if (!found) return;
+    const cleanNames = (formData.selectedPackages || []).filter((p) => p !== "All Packages");
+    const currentIds = formData.selectedPackageIds || [];
+    if (!currentIds.includes(pkgId)) {
       setFormData({
         ...formData,
         allPackages: false,
-        selectedPackages: [...cleanCurrent, pkgName],
+        selectedPackages: [...cleanNames, found.packageName],
+        selectedPackageIds: [...currentIds, pkgId],
       });
     }
+    e.target.value = "";
   };
 
   const handleRemovePackage = (pkgName) => {
-    const updated = (formData.selectedPackages || []).filter((p) => p !== pkgName);
+    const found = availablePackages.find((p) => p.packageName === pkgName);
+    const updatedNames = (formData.selectedPackages || []).filter((p) => p !== pkgName);
+    const updatedIds = found
+      ? (formData.selectedPackageIds || []).filter((id) => id !== found.id)
+      : formData.selectedPackageIds || [];
     setFormData({
       ...formData,
-      selectedPackages: updated,
-      allPackages: updated.length === 0,
+      selectedPackages: updatedNames,
+      selectedPackageIds: updatedIds,
+      allPackages: updatedNames.length === 0,
     });
   };
 
@@ -126,99 +214,76 @@ export function CouponsView({ currentView, setCurrentView, searchQuery: globalSe
     triggerToast(`Copied coupon code ${code} to clipboard!`);
   };
 
-  // Toggle active/inactive
-  const handleToggleStatus = (id) => {
-    setCoupons((prev) =>
-      prev.map((c) => {
-        if (c.id === id) {
-          const newStatus = c.status === "Active" ? "Inactive" : "Active";
-          triggerToast(`Coupon ${c.code} marked as ${newStatus}`);
-          return { ...c, status: newStatus };
-        }
-        return c;
-      })
-    );
+  // Toggle active/inactive via backend API
+  const handleToggleStatus = async (id) => {
+    const target = coupons.find((c) => c.id === id);
+    if (!target) return;
+    const nextIsActive = !target.isActive;
+    try {
+      await couponsApi.update(id, { isActive: nextIsActive });
+      await loadCoupons();
+      triggerToast(`Coupon ${target.code} marked as ${nextIsActive ? "Active" : "Inactive"}`);
+    } catch (err) {
+      alert(err?.message || "Failed to update coupon status.");
+    }
   };
 
-  // Delete coupon
-  const handleDeleteCoupon = (id) => {
-    setCoupons((prev) => prev.filter((c) => c.id !== id));
-    setDeleteModalCoupon(null);
-    triggerToast("Coupon deleted successfully.");
+  // Delete coupon via backend API
+  const handleDeleteCoupon = async (id) => {
+    try {
+      await couponsApi.delete(id);
+      setDeleteModalCoupon(null);
+      await loadCoupons();
+      triggerToast("Coupon deleted successfully.");
+    } catch (err) {
+      alert(err?.message || "Failed to delete coupon.");
+    }
   };
 
-  // Save (Create or Update)
-  const handleFormSubmit = (e) => {
+  // Save (Create or Update) via backend API
+  const handleFormSubmit = async (e) => {
     e.preventDefault();
     if (!formData.code.trim()) {
       alert("Please specify a coupon code");
       return;
     }
+    if (!formData.startDate || !formData.endDate) {
+      alert("Please specify both valid from and valid until dates");
+      return;
+    }
 
     const cleanedCode = formData.code.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, "");
+    const payload = {
+      couponCode: cleanedCode,
+      title: formData.title.trim() || `${cleanedCode} Offer`,
+      description: formData.description.trim(),
+      discountType: formData.discountType === "Fixed" ? "FIXED" : "PERCENTAGE",
+      discountAmount: Number(formData.discountValue || 0),
+      minBookingAmount: Number(formData.minBookingAmount || 0),
+      maxBookingAmount: Number(formData.maxDiscount || 0),
+      validFrom: new Date(formData.startDate).toISOString(),
+      validUntil: new Date(`${formData.endDate}T23:59:59`).toISOString(),
+      redemptionLimit: Number(formData.usageLimit || 0),
+      isApplicableToAll: Boolean(formData.allPackages),
+      isActive: formData.status === "Active",
+      packageIds: formData.allPackages ? [] : formData.selectedPackageIds || [],
+    };
 
-    if (editingCoupon) {
-      // Update
-      setCoupons((prev) =>
-        prev.map((c) => {
-          if (c.id === editingCoupon.id) {
-            return {
-              ...c,
-              code: cleanedCode,
-              title: formData.title || `${cleanedCode} Offer`,
-              description: formData.description,
-              discountType: formData.discountType,
-              discountValue: Number(formData.discountValue),
-              maxDiscount: Number(formData.maxDiscount),
-              minBookingAmount: Number(formData.minBookingAmount),
-              applicablePackages:
-                formData.allPackages || !formData.selectedPackages?.length
-                  ? ["All Packages"]
-                  : formData.selectedPackages,
-              startDate: formData.startDate,
-              endDate: formData.endDate,
-              usageLimit: Number(formData.usageLimit),
-              perUserLimit: Number(formData.perUserLimit),
-              status: formData.status,
-            };
-          }
-          return c;
-        })
-      );
+    setSubmitting(true);
+    try {
+      if (editingCoupon) {
+        await couponsApi.update(editingCoupon.id, payload);
+        triggerToast(`Coupon ${cleanedCode} updated successfully!`);
+      } else {
+        await couponsApi.create(payload);
+        triggerToast(`Coupon ${cleanedCode} created successfully!`);
+      }
+      await loadCoupons();
       handleBackToList();
-      triggerToast(`Coupon ${cleanedCode} updated successfully!`);
-    } else {
-      // Create New
-      const newCoupon = {
-        id: `cpn-${Date.now()}`,
-        code: cleanedCode,
-        title: formData.title || `${cleanedCode} Offer`,
-        description:
-          formData.description ||
-          `${
-            formData.discountType === "Percentage"
-              ? formData.discountValue + "%"
-              : formatCurrency(formData.discountValue)
-          } discount on bookings`,
-        discountType: formData.discountType,
-        discountValue: Number(formData.discountValue),
-        maxDiscount: Number(formData.maxDiscount),
-        minBookingAmount: Number(formData.minBookingAmount),
-        applicablePackages:
-          formData.allPackages || !formData.selectedPackages?.length
-            ? ["All Packages"]
-            : formData.selectedPackages,
-        startDate: formData.startDate,
-        endDate: formData.endDate,
-        usageLimit: Number(formData.usageLimit),
-        perUserLimit: Number(formData.perUserLimit),
-        usedCount: 0,
-        status: formData.status,
-      };
-
-      setCoupons((prev) => [newCoupon, ...prev]);
-      handleBackToList();
-      triggerToast(`Coupon ${cleanedCode} created and activated!`);
+    } catch (err) {
+      alert(err?.message || "Failed to save coupon.");
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -567,6 +632,7 @@ export function CouponsView({ currentView, setCurrentView, searchQuery: globalSe
                             ...formData,
                             allPackages: val,
                             selectedPackages: val ? ["All Packages"] : [],
+                            selectedPackageIds: [],
                           });
                         }}
                       />
@@ -580,9 +646,9 @@ export function CouponsView({ currentView, setCurrentView, searchQuery: globalSe
                         <label className="form-label fw-bold small">Choose Specific Packages</label>
                         <select className="form-select form-select-sm mb-2" onChange={handleAddPackageFromSelect}>
                           <option value="">+ Add Package to Coupon</option>
-                          {initialPackages.map((pkg) => (
-                            <option key={pkg.id} value={pkg.name}>
-                              {pkg.name}
+                          {availablePackages.map((pkg) => (
+                            <option key={pkg.id} value={pkg.id}>
+                              {pkg.packageName}
                             </option>
                           ))}
                         </select>
@@ -626,10 +692,15 @@ export function CouponsView({ currentView, setCurrentView, searchQuery: globalSe
               </button>
               <button
                 type="submit"
+                disabled={submitting}
                 className="btn-rs-gradient"
                 style={{ backgroundColor: "#e11d48", borderColor: "#e11d48" }}
               >
-                {editingCoupon ? "Save Coupon Changes" : "Create Promotional Coupon"}
+                {submitting
+                  ? "Saving..."
+                  : editingCoupon
+                    ? "Save Coupon Changes"
+                    : "Create Promotional Coupon"}
               </button>
             </div>
           </form>
@@ -777,7 +848,14 @@ export function CouponsView({ currentView, setCurrentView, searchQuery: globalSe
           </div>
 
           {/* Cards or Table */}
-          {viewMode === "cards" ? (
+          {loading ? (
+            <div className="text-center py-5 text-muted">
+              <div className="spinner-border spinner-border-sm text-danger me-2" role="status" />
+              Loading coupons...
+            </div>
+          ) : filteredCoupons.length === 0 ? (
+            <div className="text-center py-5 text-muted">No coupons available.</div>
+          ) : viewMode === "cards" ? (
             <div className="coupons-cards-grid">
               {filteredCoupons.map((coupon) => {
                 const usagePercent =

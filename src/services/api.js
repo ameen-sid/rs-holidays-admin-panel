@@ -418,3 +418,44 @@ export const usersApi = {
   },
 };
 
+/**
+ * Discount Coupons API
+ */
+export const couponsApi = {
+  async getAll(params = {}) {
+    const searchParams = new URLSearchParams();
+    if (params.discountType) searchParams.append("discountType", params.discountType);
+    if (params.isActive !== undefined) searchParams.append("isActive", String(params.isActive));
+    if (params.isApplicableToAll !== undefined) {
+      searchParams.append("isApplicableToAll", String(params.isApplicableToAll));
+    }
+    if (params.search) searchParams.append("search", params.search);
+    if (params.page) searchParams.append("page", String(params.page));
+    if (params.limit) searchParams.append("limit", String(params.limit));
+    const qs = searchParams.toString();
+    return request(qs ? `/coupons?${qs}` : "/coupons", { method: "GET" });
+  },
+
+  async getById(id) {
+    return request(`/coupons/${id}`, { method: "GET" });
+  },
+
+  async create(data) {
+    return request("/coupons", {
+      method: "POST",
+      body: JSON.stringify(data),
+    });
+  },
+
+  async update(id, data) {
+    return request(`/coupons/${id}`, {
+      method: "PUT",
+      body: JSON.stringify(data),
+    });
+  },
+
+  async delete(id) {
+    return request(`/coupons/${id}`, { method: "DELETE" });
+  },
+};
+

@@ -79,9 +79,9 @@ export function BookingsView({ currentView, setCurrentView, searchQuery: globalS
         setFormData((prev) => ({
           ...prev,
           packageId: pkgList[0].id,
-          departurePlace: pkgList[0].fromPlace || "New Delhi",
-          arrivalPlace: pkgList[0].toPlace || "Manali",
-          tripPrice: pkgList[0].prices || 15000,
+          departurePlace: pkgList[0].fromPlace || "",
+          arrivalPlace: pkgList[0].toPlace || "",
+          tripPrice: pkgList[0].prices ?? "",
         }));
       }
     } catch (err) {
@@ -174,19 +174,19 @@ export function BookingsView({ currentView, setCurrentView, searchQuery: globalS
     setEditingBooking(null);
     setFormData({
       packageId: defaultPkg.id || "",
-      departureTime: defaultDep.toISOString().slice(0, 16),
-      departurePlace: defaultPkg.fromPlace || "New Delhi Airport T3",
-      arrivalTime: defaultArr.toISOString().slice(0, 16),
-      arrivalPlace: defaultPkg.toPlace || "Manali Mall Road",
-      captianName: "Captain Rajesh Sharma",
-      vehicleNumber: "DL-01-AB-1234",
-      vehicleName: "Toyota Innova Crysta",
-      totalSeats: 6,
+      departureTime: "",
+      departurePlace: defaultPkg.fromPlace || "",
+      arrivalTime: "",
+      arrivalPlace: defaultPkg.toPlace || "",
+      captianName: "",
+      vehicleNumber: "",
+      vehicleName: "",
+      totalSeats: "",
       bookedSeats: 0,
       isWeekendTrip: false,
       isLastMinute: false,
       status: "OPEN",
-      tripPrice: defaultPkg.prices || 15000,
+      tripPrice: defaultPkg.prices ?? "",
     });
     if (setCurrentView) setCurrentView("add-departure");
   };

@@ -1,6 +1,5 @@
 import { useState, useMemo, useEffect, useCallback } from "react";
-import { packagesApi, bookingsApi, usersApi } from "../services/api";
-import { initialEnquiries } from "../data/dashboardData";
+import { packagesApi, bookingsApi, usersApi, couponsApi } from "../services/api";
 import "../styles/Dashboard.css";
 
 export function formatINR(val) {
@@ -12,6 +11,7 @@ export function DashboardView({ setCurrentView, searchQuery = "" }) {
   // Live API States
   const [packages, setPackages] = useState([]);
   const [bookings, setBookings] = useState([]);
+  const [coupons, setCoupons] = useState([]);
   const [liveUserStats, setLiveUserStats] = useState({
     totalRegistered: 0,
     loggedInCount: 0,
@@ -20,8 +20,8 @@ export function DashboardView({ setCurrentView, searchQuery = "" }) {
   });
   const [loading, setLoading] = useState(true);
 
-  // Inquiries State (Mocked until Inquiry API is created)
-  const [enquiries, setEnquiries] = useState(initialEnquiries);
+  // Inquiries State (Empty until Inquiry API is created)
+  const [enquiries, setEnquiries] = useState([]);
   const [selectedEnquiry, setSelectedEnquiry] = useState(null);
   const [selectedDeparture, setSelectedDeparture] = useState(null);
 
@@ -38,13 +38,15 @@ export function DashboardView({ setCurrentView, searchQuery = "" }) {
   const loadDashboardData = useCallback(async () => {
     setLoading(true);
     try {
-      const [pkgRes, bookRes, usersRes] = await Promise.all([
+      const [pkgRes, bookRes, usersRes, couponsRes] = await Promise.all([
         packagesApi.getAll({ limit: 100 }),
         bookingsApi.getAll({ limit: 100 }),
         usersApi.getAll({ limit: 100 }).catch(() => ({ data: [], stats: {} })),
+        couponsApi.getAll({ limit: 100 }).catch(() => ({ data: [] })),
       ]);
       setPackages(Array.isArray(pkgRes.data) ? pkgRes.data : []);
       setBookings(Array.isArray(bookRes.data) ? bookRes.data : []);
+      setCoupons(Array.isArray(couponsRes?.data) ? couponsRes.data : []);
       const uStats = usersRes?.stats || {};
       const websiteUsers = Array.isArray(usersRes?.data)
         ? usersRes.data.filter((u) => (u.role || "").toUpperCase() !== "ADMIN")
@@ -83,6 +85,11 @@ export function DashboardView({ setCurrentView, searchQuery = "" }) {
   const totalBookings = bookings.length;
   const newEnquiriesCount = enquiries.filter((e) => e.status === "New").length;
   const totalRegisteredUsers = liveUserStats.totalRegistered;
+
+  const activeCouponsCount = useMemo(() => {
+    const now = new Date();
+    return coupons.filter((c) => c.isActive && (!c.validUntil || new Date(c.validUntil) >= now)).length;
+  }, [coupons]);
 
   // Real revenue calculated from booked seats * tripPrice
   const totalRevenue = useMemo(() => {
@@ -339,7 +346,9 @@ export function DashboardView({ setCurrentView, searchQuery = "" }) {
           </div>
           <div className="kpi-content-box">
             <span className="kpi-title-label">Active Promos</span>
-            <span className="kpi-metric-val">5 Offers</span>
+            <span className="kpi-metric-val">
+              {activeCouponsCount} {activeCouponsCount === 1 ? "Offer" : "Offers"}
+            </span>
             <span className="kpi-meta-badge">Discount campaigns</span>
           </div>
         </div>
@@ -574,7 +583,7 @@ export function DashboardView({ setCurrentView, searchQuery = "" }) {
           </div>
         </div>
 
-        {/* Right: New Enquiries Feed (Preserved as Mock until inquiries API is built) */}
+        {/* Right: New Enquiries Feed (Empty until inquiries API is built) */}
         <div className="dashboard-panel-card">
           <div className="panel-header-bar">
             <h3>
@@ -586,6 +595,9 @@ export function DashboardView({ setCurrentView, searchQuery = "" }) {
           </div>
 
           <div className="panel-body-content">
+            {displayEnquiries.length === 0 ? (
+              <div className="text-center py-4 text-muted">No inquiries yet.</div>
+            ) : (
             <div className="enquiries-feed-list">
               {displayEnquiries.slice(0, 4).map((enq) => (
                 <div
@@ -622,6 +634,7 @@ export function DashboardView({ setCurrentView, searchQuery = "" }) {
                 </div>
               ))}
             </div>
+            )}
           </div>
         </div>
       </div>
