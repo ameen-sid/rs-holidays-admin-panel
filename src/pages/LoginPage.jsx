@@ -72,10 +72,11 @@ export function LoginPage() {
             });
 
             const userRole = (res.user?.role || "").toUpperCase();
-            if (res.user && (userRole === "ADMIN" || userRole === "AGENT")) {
+            if (res.user && userRole === "ADMIN") {
                 navigate("/admin", { replace: true });
             } else {
-                setErrors({ email: "Access restricted: This account does not have Administrator privileges." });
+                authApi.logout();
+                setErrors({ email: "Access restricted: This portal is strictly reserved for Administrators only." });
             }
         } catch (err) {
             setErrors({ email: err.message || "Invalid admin credentials." });

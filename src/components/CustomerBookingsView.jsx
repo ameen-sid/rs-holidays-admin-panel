@@ -436,18 +436,7 @@ export function CustomerBookingsView({
         </div>
 
         <div className="cb-header-actions">
-          <button
-            type="button"
-            className="btn btn-outline-secondary btn-sm d-inline-flex align-items-center gap-2"
-            onClick={() => {
-              loadBookings();
-              loadReferenceData();
-            }}
-            disabled={loading}
-          >
-            <i className="bi bi-arrow-clockwise" />
-            Refresh
-          </button>
+
           <button
             type="button"
             className="btn btn-danger btn-sm d-inline-flex align-items-center gap-2 px-3 py-2 fw-semibold"
@@ -592,6 +581,46 @@ export function CustomerBookingsView({
               Clear Filters
             </button>
           )}
+        <button
+          type="button"
+          className="btn btn-outline-secondary btn-sm ms-auto"
+          disabled={filteredBookings.length === 0}
+          onClick={() => {
+            const headers = [
+              "Booking Ref",
+              "Customer",
+              "Email",
+              "Package",
+              "Travelers",
+              "Total Amount",
+              "Status",
+              "Payment Status",
+              "Booked On",
+            ];
+            const escapeCsv = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+            const rows = filteredBookings.map((b) => [
+              b.bookingReference,
+              b.user?.name || "",
+              b.user?.email || "",
+              b.package?.packageName || "",
+              b.totalTravelers,
+              b.totalAmount,
+              b.status,
+              b.paymentStatus,
+              b.bookingDate || b.createdAt || "",
+            ]);
+            const csv = [headers, ...rows].map((r) => r.map(escapeCsv).join(",")).join("\n");
+            const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = `rs-holidays-customer-bookings-${new Date().toISOString().slice(0, 10)}.csv`;
+            a.click();
+            URL.revokeObjectURL(url);
+          }}
+        >
+          <i className="bi bi-download me-1" /> Export CSV
+        </button>
       </div>
 
       {/* Error State */}
@@ -920,6 +949,42 @@ export function CustomerBookingsView({
                   {reviewBooking.cancellationReason && (
                     <div className="mt-2 p-2 rounded bg-danger-subtle text-danger small">
                       <strong>Cancellation Reason:</strong> {reviewBooking.cancellationReason}
+                    </div>
+                  )}
+                  {departuresList.length > 0 && reviewBooking.status !== "CANCELLED" && (
+                    <div className="mt-3 pt-2 border-top">
+                      <label className="form-label small fw-semibold mb-1">
+                        Reassign Scheduled Departure
+                      </label>
+                      <div className="d-flex gap-2">
+                        <select
+                          className="form-select form-select-sm"
+                          defaultValue={reviewBooking.departureId || ""}
+                          onChange={async (e) => {
+                            const nextDepId = Number(e.target.value);
+                            if (!nextDepId || nextDepId === reviewBooking.departureId) return;
+                            try {
+                              setActionLoadingId(reviewBooking.id);
+                              const res = await customerBookingsApi.assignDeparture(
+                                reviewBooking.id,
+                                nextDepId
+                              );
+                              if (res?.data) setReviewBooking(res.data);
+                              await loadBookings();
+                            } catch (err) {
+                              alert(err.message || "Failed to reassign departure.");
+                            } finally {
+                              setActionLoadingId(null);
+                            }
+                          }}
+                        >
+                          {departuresList.map((dep) => (
+                            <option key={dep.id} value={dep.id}>
+                              #{dep.id} — {dep.package?.packageName || "Trip"} ({formatDate(dep.departureTime)})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
                     </div>
                   )}
                 </div>

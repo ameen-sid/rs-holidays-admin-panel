@@ -31,6 +31,7 @@ export function Sidebar({
   const isBlogsActive = currentView === "all-blogs" || currentView === "add-blog";
   const isCouponsActive = currentView === "all-coupons" || currentView === "add-coupon";
   const isUsersActive = currentView === "users" || currentView === "user-logins";
+  const isEnquiriesActive = currentView === "enquiries" || currentView === "queries";
 
   const handleToggleSidebar = () => setIsSidebarCollapsed(!isSidebarCollapsed);
 
@@ -389,6 +390,21 @@ export function Sidebar({
               <div className="sidebar-item-left">
                 <i className="bi bi-people-fill sidebar-icon" />
                 {!isSidebarCollapsed && <span>Registered Users</span>}
+              </div>
+            </button>
+          </li>
+
+          {/* 7. QUERIES & ENQUIRIES */}
+          <li style={{ marginTop: "2px" }}>
+            <button
+              type="button"
+              className={`sidebar-item-btn ${isEnquiriesActive ? "active-primary" : ""}`}
+              onClick={() => setCurrentView("enquiries")}
+              title="Customer Queries & Agent Assignment"
+            >
+              <div className="sidebar-item-left">
+                <i className="bi bi-chat-left-text-fill sidebar-icon" />
+                {!isSidebarCollapsed && <span>Queries & Enquiries</span>}
               </div>
             </button>
           </li>

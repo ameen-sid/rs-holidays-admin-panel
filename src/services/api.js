@@ -3,9 +3,11 @@
  * Connects directly to backend at http://localhost:5000/api
  */
 
-const API_BASE_URL =
+const API_BASE_URL = (
+  import.meta.env.VITE_API_BASE_URL ||
   (typeof window !== "undefined" && window.__API_BASE_URL__) ||
-  "http://localhost:5000/api";
+  "http://localhost:5000/api"
+).replace(/\/+$/, "");
 
 const TOKEN_KEY = "rs_admin_token";
 const USER_KEY = "rs_admin_user";
@@ -67,34 +69,33 @@ async function request(endpoint, options = {}) {
     headers["Authorization"] = `Bearer ${token}`;
   }
 
-  try {
-    const res = await fetch(url, {
-      ...options,
-      headers,
-      credentials: "include",
-    });
+  const res = await fetch(url, {
+    ...options,
+    headers,
+    credentials: "include",
+  });
 
-    const contentType = res.headers.get("content-type");
-    let data;
-    if (contentType && contentType.includes("application/json")) {
-      data = await res.json();
-    } else {
-      const text = await res.text();
-      data = { message: text };
-    }
-
-    if (!res.ok) {
-      if ((res.status === 401 || res.status === 403) && !endpoint.includes("/login")) {
-        clearStoredAuth();
-      }
-      const message = data?.message || `Request failed with status ${res.status}`;
-      throw new Error(message);
-    }
-
-    return data;
-  } catch (error) {
-    throw error;
+  const contentType = res.headers.get("content-type");
+  let data;
+  if (contentType && contentType.includes("application/json")) {
+    data = await res.json();
+  } else {
+    const text = await res.text();
+    data = { message: text };
   }
+
+  if (!res.ok) {
+    if ((res.status === 401 || res.status === 403) && !endpoint.includes("/login")) {
+      clearStoredAuth();
+      if (typeof window !== "undefined" && window.location.pathname !== "/") {
+        window.location.replace("/");
+      }
+    }
+    const message = data?.message || `Request failed with status ${res.status}`;
+    throw new Error(message);
+  }
+
+  return data;
 }
 
 /**
@@ -146,17 +147,20 @@ export const authApi = {
   },
 
   /**
-   * Fetch current admin profile from backend
+   * Fetch current admin profile from backend (strictly verifies ADMIN session)
    */
   async getAdminProfile() {
     try {
       const res = await request("/admin/me", { method: "GET" });
-      if (res.user) {
+      if (res.user && (res.user.role || "").toUpperCase() === "ADMIN") {
         setStoredUser(res.user);
+        return res.user;
       }
-      return res.user;
+      clearStoredAuth();
+      return null;
     } catch {
-      return getStoredUser();
+      clearStoredAuth();
+      return null;
     }
   },
 
@@ -168,9 +172,9 @@ export const authApi = {
     const token = getStoredToken();
     if (!token) return false;
     const user = getStoredUser();
-    if (!user) return true;
+    if (!user) return false;
     const role = (user.role || "").toUpperCase();
-    return role === "ADMIN" || role === "AGENT";
+    return role === "ADMIN";
   },
 };
 
@@ -283,6 +287,10 @@ export const bookingsApi = {
     return request(`/bookings/${id}`, { method: "GET" });
   },
 
+  async getManifest(id) {
+    return request(`/bookings/${id}/manifest`, { method: "GET" });
+  },
+
   async create(data) {
     return request("/bookings", {
       method: "POST",
@@ -347,6 +355,13 @@ export const customerBookingsApi = {
     });
   },
 
+  async assignDeparture(id, departureId) {
+    return request(`/customer-bookings/${id}/departure`, {
+      method: "PATCH",
+      body: JSON.stringify({ departureId }),
+    });
+  },
+
   async delete(id) {
     return request(`/customer-bookings/${id}`, { method: "DELETE" });
   },
@@ -391,6 +406,10 @@ export const usersApi = {
     if (params.limit) query.append("limit", params.limit);
     const qs = query.toString();
     return request(qs ? `/admin/users?${qs}` : "/admin/users", { method: "GET" });
+  },
+
+  async getById(userId) {
+    return request(`/admin/users/${userId}`, { method: "GET" });
   },
 
   async approveAgent(agentId) {
@@ -456,6 +475,55 @@ export const couponsApi = {
 
   async delete(id) {
     return request(`/coupons/${id}`, { method: "DELETE" });
+  },
+};
+
+/**
+ * Admin Dashboard Aggregated Stats API
+ */
+export const dashboardApi = {
+  async getStats() {
+    return request("/admin/dashboard/stats", { method: "GET" });
+  },
+};
+
+/**
+ * Enquiries / Queries & Agent Assignment API
+ */
+export const enquiriesApi = {
+  async getAll(params = {}) {
+    const sp = new URLSearchParams();
+    if (params.enquiryType && params.enquiryType !== "ALL") sp.append("enquiryType", params.enquiryType);
+    if (params.status && params.status !== "ALL") sp.append("status", params.status);
+    if (params.priority && params.priority !== "ALL") sp.append("priority", params.priority);
+    if (params.assignedAgentId) sp.append("assignedAgentId", String(params.assignedAgentId));
+    if (params.search) sp.append("search", params.search);
+    if (params.page) sp.append("page", String(params.page));
+    if (params.limit) sp.append("limit", String(params.limit));
+    const qs = sp.toString();
+    return request(qs ? `/enquiries?${qs}` : "/enquiries", { method: "GET" });
+  },
+
+  async getById(id) {
+    return request(`/enquiries/${id}`, { method: "GET" });
+  },
+
+  async assign(id, payload) {
+    return request(`/enquiries/${id}/assign`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async update(id, payload) {
+    return request(`/enquiries/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async delete(id) {
+    return request(`/enquiries/${id}`, { method: "DELETE" });
   },
 };
 

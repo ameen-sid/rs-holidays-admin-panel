@@ -964,15 +964,6 @@ export function BlogsView({ currentView, setCurrentView, searchQuery: globalSear
             </div>
             <div className="d-flex gap-2 flex-wrap">
               <button
-                className="btn btn-outline-secondary d-flex align-items-center gap-2"
-                onClick={() => {
-                  loadBlogs();
-                  triggerToast("Blog list refreshed from backend");
-                }}
-              >
-                <i className="bi bi-arrow-clockwise" /> Refresh
-              </button>
-              <button
                 className="btn-rs-gradient"
                 style={{ backgroundColor: "#e11d48", borderColor: "#e11d48" }}
                 onClick={openCreatePage}
@@ -1423,7 +1414,13 @@ export function BlogsView({ currentView, setCurrentView, searchQuery: globalSear
                   <div
                     className="blog-preview-body"
                     style={{ lineHeight: 1.8, color: "#334155", fontSize: "0.95rem" }}
-                    dangerouslySetInnerHTML={{ __html: viewingBlog.description }}
+                    dangerouslySetInnerHTML={{
+                      __html: String(viewingBlog.description || "")
+                        .replace(/<(script|style|iframe|object|embed|applet|meta|link|base)[^>]*>[\s\S]*?<\/\1>/gi, "")
+                        .replace(/<(script|style|iframe|object|embed|applet|meta|link|base)[^>]*\/?>/gi, "")
+                        .replace(/\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "")
+                        .replace(/\b(href|src|action)\s*=\s*(['"]?)\s*(?:javascript|vbscript|data:text\/html)[^'">\s]*/gi, "$1=$2#"),
+                    }}
                   />
 
                   {viewingBlog.tags && (

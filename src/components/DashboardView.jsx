@@ -1,5 +1,5 @@
 import { useState, useMemo, useEffect, useCallback } from "react";
-import { packagesApi, bookingsApi, usersApi, couponsApi } from "../services/api";
+import { packagesApi, bookingsApi, usersApi, couponsApi, dashboardApi } from "../services/api";
 import "../styles/Dashboard.css";
 
 export function formatINR(val) {
@@ -22,6 +22,8 @@ export function DashboardView({ setCurrentView, searchQuery = "" }) {
 
   // Inquiries State (Empty until Inquiry API is created)
   const [enquiries, setEnquiries] = useState([]);
+  const [bookedRevenue, setBookedRevenue] = useState(0);
+  const [customerBookingCount, setCustomerBookingCount] = useState(0);
   const [selectedEnquiry, setSelectedEnquiry] = useState(null);
   const [selectedDeparture, setSelectedDeparture] = useState(null);
 
@@ -38,15 +40,31 @@ export function DashboardView({ setCurrentView, searchQuery = "" }) {
   const loadDashboardData = useCallback(async () => {
     setLoading(true);
     try {
-      const [pkgRes, bookRes, usersRes, couponsRes] = await Promise.all([
+      const [pkgRes, bookRes, usersRes, couponsRes, statsRes] = await Promise.all([
         packagesApi.getAll({ limit: 100 }),
         bookingsApi.getAll({ limit: 100 }),
         usersApi.getAll({ limit: 100 }).catch(() => ({ data: [], stats: {} })),
         couponsApi.getAll({ limit: 100 }).catch(() => ({ data: [] })),
+        dashboardApi.getStats().catch(() => ({ data: null })),
       ]);
       setPackages(Array.isArray(pkgRes.data) ? pkgRes.data : []);
       setBookings(Array.isArray(bookRes.data) ? bookRes.data : []);
       setCoupons(Array.isArray(couponsRes?.data) ? couponsRes.data : []);
+      if (statsRes?.data) {
+        setBookedRevenue(Number(statsRes.data.customerBookings?.bookedRevenue || 0));
+        setCustomerBookingCount(Number(statsRes.data.customerBookings?.total || 0));
+        const mappedEnquiries = (statsRes.data.recentEnquiries || []).map((enq) => ({
+          id: enq.id,
+          name: enq.customerName,
+          email: enq.email,
+          phone: enq.phone,
+          destination: enq.package?.packageName || enq.destination || "General Enquiry",
+          message: enq.message,
+          status: enq.status === "NEW" ? "New" : enq.status,
+          date: new Date(enq.createdAt).toLocaleDateString("en-IN"),
+        }));
+        setEnquiries(mappedEnquiries);
+      }
       const uStats = usersRes?.stats || {};
       const websiteUsers = Array.isArray(usersRes?.data)
         ? usersRes.data.filter((u) => (u.role || "").toUpperCase() !== "ADMIN")
@@ -82,8 +100,8 @@ export function DashboardView({ setCurrentView, searchQuery = "" }) {
   // Live KPI Calculations from database
   const totalPackages = packages.length;
   const activeTrips = bookings.filter((t) => t.status === "OPEN" || t.status === "FAST_FILLING").length;
-  const totalBookings = bookings.length;
-  const newEnquiriesCount = enquiries.filter((e) => e.status === "New").length;
+  const totalBookings = customerBookingCount || bookings.length;
+  const newEnquiriesCount = enquiries.filter((e) => e.status === "New" || e.status === "NEW").length;
   const totalRegisteredUsers = liveUserStats.totalRegistered;
 
   const activeCouponsCount = useMemo(() => {
@@ -91,14 +109,8 @@ export function DashboardView({ setCurrentView, searchQuery = "" }) {
     return coupons.filter((c) => c.isActive && (!c.validUntil || new Date(c.validUntil) >= now)).length;
   }, [coupons]);
 
-  // Real revenue calculated from booked seats * tripPrice
-  const totalRevenue = useMemo(() => {
-    return bookings.reduce((sum, b) => {
-      const price = b.tripPrice ?? b.package?.prices ?? 0;
-      const seats = b.bookedSeats ?? 0;
-      return sum + (price * seats);
-    }, 0);
-  }, [bookings]);
+  // Real booked revenue from CustomerBooking records (authoritative backend aggregate)
+  const totalRevenue = bookedRevenue;
 
   const totalSeatsFleet = useMemo(() => {
     return bookings.reduce((sum, b) => sum + (b.totalSeats || 0), 0);

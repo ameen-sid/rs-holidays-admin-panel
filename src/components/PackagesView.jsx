@@ -1,36 +1,19 @@
 import { useState, useEffect, useCallback } from "react";
-import { packagesApi } from "../services/api";
+import { packagesApi, uploadApi } from "../services/api";
 import "../styles/Packages.css";
 
-const destinationOptions = [
-  "Jammu & Kashmir",
-  "Himachal Pradesh",
-  "Uttarakhand",
-  "Rajasthan",
-  "Ladakh",
-  "Kerala",
-  "Goa",
-  "Meghalaya",
-  "Sikkim",
-  "Bali, Indonesia",
-  "Dubai, UAE",
-  "Thailand",
-  "Vietnam",
-  "Europe",
-];
-
-const availableTags = [
-  "Adventure",
-  "Family",
-  "Honeymoon",
-  "Trekking",
-  "Snow",
-  "Luxury",
-  "Heritage",
-  "Devine",
-  "Weekend",
-  "Romantic",
-];
+function parsePackageImages(rawImages) {
+  if (Array.isArray(rawImages)) return rawImages.filter(Boolean);
+  if (typeof rawImages === "string" && rawImages.trim()) {
+    try {
+      const parsed = JSON.parse(rawImages);
+      return Array.isArray(parsed) ? parsed.filter(Boolean) : [];
+    } catch {
+      return rawImages.startsWith("http") || rawImages.startsWith("/") ? [rawImages] : [];
+    }
+  }
+  return [];
+}
 
 function backendToAdminPackage(b) {
   let itineraryList = [];
@@ -80,7 +63,7 @@ function backendToAdminPackage(b) {
     itinerary: itineraryList,
     inclusions: inclusionsList,
     exclusions: exclusionsList,
-    images: Array.isArray(b.images) ? b.images : [],
+    images: parsePackageImages(b.images),
     status: b.isActive ? "Active" : "Draft",
     featured: Boolean(b.isLuxury || b.isLastMinute),
     isLuxury: Boolean(b.isLuxury),
@@ -260,15 +243,36 @@ export function PackagesView({ currentView, setCurrentView, searchQuery }) {
     }));
   };
 
-  // Tags
-  const handleTagToggle = (tag) => {
-    setFormData((prev) => {
-      const exists = prev.tags.includes(tag);
-      return {
-        ...prev,
-        tags: exists ? prev.tags.filter((t) => t !== tag) : [...prev.tags, tag],
-      };
-    });
+  // Package Image Upload (real backend /api/upload/multiple)
+  const [uploadingImages, setUploadingImages] = useState(false);
+
+  const handleImageUpload = async (e) => {
+    const files = Array.from(e.target.files || []);
+    if (files.length === 0) return;
+    setUploadingImages(true);
+    try {
+      const res = await uploadApi.uploadMultiple(files);
+      const uploadedUrls = Array.isArray(res?.urls) ? res.urls : res?.url ? [res.url] : [];
+      if (uploadedUrls.length > 0) {
+        setFormData((prev) => ({
+          ...prev,
+          images: [...(prev.images || []), ...uploadedUrls],
+        }));
+        triggerToast(`${uploadedUrls.length} package image(s) uploaded.`);
+      }
+    } catch (err) {
+      alert(err.message || "Failed to upload package images.");
+    } finally {
+      setUploadingImages(false);
+      e.target.value = "";
+    }
+  };
+
+  const handleRemoveImage = (index) => {
+    setFormData((prev) => ({
+      ...prev,
+      images: (prev.images || []).filter((_, i) => i !== index),
+    }));
   };
 
   // CRUD: Save Package to Backend
@@ -308,7 +312,7 @@ export function PackagesView({ currentView, setCurrentView, searchQuery }) {
       isDevine: Boolean(formData.isDevine),
       isRomantic: Boolean(formData.isRomantic),
       isHeritage: Boolean(formData.isHeritage),
-      isLastMinute: Boolean(formData.isLastMinute),
+      images: Array.isArray(formData.images) ? formData.images.filter(Boolean) : [],
       isActive: formData.status !== "Draft",
     };
 
@@ -624,6 +628,54 @@ export function PackagesView({ currentView, setCurrentView, searchQuery }) {
 
               {/* RIGHT COLUMN: Pricing & Features */}
               <div className="pkg-right-col">
+                <div className="pkg-card mb-3">
+                  <div className="pkg-card-header">
+                    <div className="section-number-badge">
+                      <i className="bi bi-images" />
+                    </div>
+                    <div>
+                      <h3>Package Images</h3>
+                      <p>Upload real tour photos (JPEG, PNG, WebP).</p>
+                    </div>
+                  </div>
+                  <div className="field-group">
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp,image/gif"
+                      multiple
+                      className="form-control form-control-sm"
+                      disabled={uploadingImages}
+                      onChange={handleImageUpload}
+                    />
+                    {uploadingImages && (
+                      <small className="text-primary d-block mt-1">Uploading images...</small>
+                    )}
+                    {Array.isArray(formData.images) && formData.images.length > 0 && (
+                      <div className="d-flex flex-wrap gap-2 mt-2">
+                        {formData.images.map((imgUrl, idx) => (
+                          <div key={idx} className="position-relative" style={{ width: 72, height: 54 }}>
+                            <img
+                              src={imgUrl}
+                              alt={`Package ${idx + 1}`}
+                              className="w-100 h-100 rounded border"
+                              style={{ objectFit: "cover" }}
+                            />
+                            <button
+                              type="button"
+                              className="btn btn-danger btn-sm p-0 position-absolute top-0 end-0"
+                              style={{ width: 18, height: 18, lineHeight: 1, fontSize: 10 }}
+                              onClick={() => handleRemoveImage(idx)}
+                              title="Remove image"
+                            >
+                              ×
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
                 <div className="pkg-card">
                   <div className="pkg-card-header">
                     <div className="section-number-badge">3</div>
@@ -830,13 +882,6 @@ export function PackagesView({ currentView, setCurrentView, searchQuery }) {
                   {totalCount} Total
                 </span>
               </div>
-              <button
-                type="button"
-                className="btn btn-sm btn-outline-secondary rounded-pill d-inline-flex align-items-center gap-1"
-                onClick={loadPackages}
-              >
-                <i className="bi bi-arrow-clockwise" /> Refresh
-              </button>
             </div>
 
             {loading ? (

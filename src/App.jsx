@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import "./App.css";
 import Template from "./pages/Template";
 import { LoginPage } from "./pages/LoginPage";
@@ -6,17 +7,49 @@ import { BookingsPage } from "./pages/BookingsPage";
 import { CustomerBookingsPage } from "./pages/CustomerBookingsPage";
 import { CouponsPage } from "./pages/CouponsPage";
 import { UsersPage } from "./pages/UsersPage";
+import { EnquiriesPage } from "./pages/EnquiriesPage";
 import { authApi } from "./services/api";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 
 /**
  * Route protection wrapper:
- * Ensures only authenticated administrators / agents can access admin pages.
- * Redirects unauthorized visitors directly to login page.
+ * Ensures only verified ADMIN sessions can access admin pages.
+ * Validates the session against /admin/me on startup and redirects unauthorized visitors to /.
  */
 function ProtectedRoute({ children }) {
-  if (!authApi.isAuthenticated()) {
+  const [status, setStatus] = useState(() =>
+    authApi.isAuthenticated() ? "checking" : "unauthenticated"
+  );
+
+  useEffect(() => {
+    if (!authApi.isAuthenticated()) {
+      setStatus("unauthenticated");
+      return;
+    }
+    let mounted = true;
+    authApi.getAdminProfile().then((user) => {
+      if (!mounted) return;
+      if (user && (user.role || "").toUpperCase() === "ADMIN") {
+        setStatus("authenticated");
+      } else {
+        setStatus("unauthenticated");
+      }
+    });
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  if (status === "unauthenticated") {
     return <Navigate to="/" replace />;
+  }
+  if (status === "checking") {
+    return (
+      <div className="d-flex align-items-center justify-content-center vh-100 text-muted">
+        <div className="spinner-border spinner-border-sm me-2" role="status" />
+        <span>Verifying administrator session...</span>
+      </div>
+    );
   }
   return children;
 }
@@ -209,6 +242,24 @@ function App() {
             element={
               <ProtectedRoute>
                 <UsersPage />
+              </ProtectedRoute>
+            }
+          />
+
+          {/* Enquiries & Queries */}
+          <Route
+            path="/admin/enquiries"
+            element={
+              <ProtectedRoute>
+                <EnquiriesPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/admin/queries"
+            element={
+              <ProtectedRoute>
+                <EnquiriesPage />
               </ProtectedRoute>
             }
           />

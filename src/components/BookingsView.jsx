@@ -35,6 +35,31 @@ export function BookingsView({ currentView, setCurrentView, searchQuery: globalS
 
   // Active Selections
   const [viewingBooking, setViewingBooking] = useState(null);
+  const [manifestData, setManifestData] = useState(null);
+  const [manifestLoading, setManifestLoading] = useState(false);
+
+  useEffect(() => {
+    if (!viewingBooking?.id) {
+      setManifestData(null);
+      return;
+    }
+    let active = true;
+    setManifestLoading(true);
+    bookingsApi
+      .getManifest(viewingBooking.id)
+      .then((res) => {
+        if (active) setManifestData(res?.data || null);
+      })
+      .catch(() => {
+        if (active) setManifestData(null);
+      })
+      .finally(() => {
+        if (active) setManifestLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [viewingBooking]);
   const [editingBooking, setEditingBooking] = useState(null);
   const [deleteModalBooking, setDeleteModalBooking] = useState(null);
 
@@ -558,14 +583,17 @@ export function BookingsView({ currentView, setCurrentView, searchQuery: globalS
                         />
                       </div>
                       <div className="col-6">
-                        <label className="form-label fw-bold">Booked Seats</label>
+                        <label className="form-label fw-bold">
+                          Booked Seats <small className="text-muted fw-normal">(Auto-derived)</small>
+                        </label>
                         <input
                           type="number"
-                          className="form-control"
+                          className="form-control bg-light"
                           min="0"
-                          max={formData.totalSeats}
                           value={formData.bookedSeats}
-                          onChange={(e) => setFormData({ ...formData, bookedSeats: e.target.value })}
+                          readOnly
+                          disabled
+                          title="Derived automatically from confirmed & pending customer bookings"
                         />
                       </div>
                     </div>
@@ -670,16 +698,6 @@ export function BookingsView({ currentView, setCurrentView, searchQuery: globalS
               </p>
             </div>
             <div className="bookings-header-actions">
-              <button
-                className="btn btn-outline-secondary d-flex align-items-center gap-2"
-                onClick={() => {
-                  loadBookings();
-                  loadPackages();
-                  triggerToast("Refreshing upcoming departures from backend...");
-                }}
-              >
-                <i className="bi bi-arrow-clockwise"></i> Refresh
-              </button>
               <button
                 className="btn-rs-gradient"
                 onClick={handleOpenCreatePage}
@@ -1169,6 +1187,56 @@ export function BookingsView({ currentView, setCurrentView, searchQuery: globalS
                     <span className="badge bg-warning text-dark border">Last Minute Trip</span>
                   )}
                 </div>
+
+                {/* Linked Customer Bookings & Passenger Manifest */}
+                <hr className="my-3" />
+                <h6 className="fw-bold mb-2">
+                  Passenger Manifest ({manifestData?.passengers?.length ?? 0})
+                </h6>
+                {manifestLoading ? (
+                  <div className="text-muted small py-2">
+                    <div className="spinner-border spinner-border-sm me-2" />
+                    Loading manifest...
+                  </div>
+                ) : manifestData?.passengers?.length > 0 ? (
+                  <div className="table-responsive">
+                    <table className="table table-sm table-bordered small mb-0">
+                      <thead className="table-light">
+                        <tr>
+                          <th>Passenger</th>
+                          <th>Ref</th>
+                          <th>Age/Gender</th>
+                          <th>Contact</th>
+                          <th>Status</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {manifestData.passengers.map((p) => (
+                          <tr key={p.id}>
+                            <td className="fw-semibold">
+                              {p.firstName} {p.lastName}
+                              {p.isPrimary && (
+                                <span className="badge bg-primary-subtle text-primary ms-1">Primary</span>
+                              )}
+                            </td>
+                            <td>{p.bookingReference}</td>
+                            <td>
+                              {p.age || "—"} / {p.gender || "—"}
+                            </td>
+                            <td>{p.phone || p.email || "—"}</td>
+                            <td>
+                              <span className="badge bg-light text-dark border">{p.bookingStatus}</span>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <p className="text-muted small mb-0">
+                    No customer bookings linked to this departure yet.
+                  </p>
+                )}
               </div>
               <div className="modal-footer">
                 <button

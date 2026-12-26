@@ -63,8 +63,29 @@ export function UsersView({ searchQuery: globalSearch = "" }) {
   const [sessionFilter, setSessionFilter] = useState("ALL"); // ALL | LOGGED_IN | OFFLINE
   const [statusFilter, setStatusFilter] = useState("ALL"); // ALL | ACTIVE | PENDING_APPROVAL | PENDING_VERIFICATION | SUSPENDED
 
-  // Selected user for audit history modal
+  // Selected user for audit history & booking history modal
   const [auditUser, setAuditUser] = useState(null);
+  const [auditUserDetail, setAuditUserDetail] = useState(null);
+  const [auditDetailLoading, setAuditDetailLoading] = useState(false);
+
+  useEffect(() => {
+    if (!auditUser?.id) return;
+    let active = true;
+    usersApi
+      .getById(auditUser.id)
+      .then((res) => {
+        if (active) setAuditUserDetail(res?.data || null);
+      })
+      .catch(() => {
+        if (active) setAuditUserDetail(null);
+      })
+      .finally(() => {
+        if (active) setAuditDetailLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [auditUser]);
 
   // Toast feedback
   const [showToast, setShowToast] = useState(false);
@@ -287,13 +308,6 @@ export function UsersView({ searchQuery: globalSearch = "" }) {
                   </p>
                 </div>
               </div>
-              <button
-                type="button"
-                className="btn btn-sm btn-outline-dark rounded-pill px-3"
-                onClick={() => loadUsersFromBackend(false)}
-              >
-                <i className="bi bi-arrow-clockwise me-1" /> Refresh
-              </button>
             </div>
 
             <div className="table-responsive bg-white rounded-3 shadow-sm border">
@@ -439,17 +453,6 @@ export function UsersView({ searchQuery: globalSearch = "" }) {
         </div>
 
         <div className="users-header-actions">
-          <button
-            type="button"
-            className="btn-secondary-white"
-            onClick={() => {
-              loadUsersFromBackend(false);
-              triggerToast("Live user data refreshed!");
-            }}
-            title="Refresh live user data"
-          >
-            <i className="bi bi-arrow-clockwise" /> Refresh
-          </button>
           <button
             type="button"
             className="btn-primary-red"
@@ -911,6 +914,33 @@ export function UsersView({ searchQuery: globalSearch = "" }) {
               ) : (
                 <div className="text-muted small py-3 text-center bg-light rounded-3">
                   No login sessions recorded yet. User has registered on {formatDateTime(auditUser.createdAt)}.
+                </div>
+              )}
+
+              <div className="audit-timeline-title mt-3">
+                Customer Booking History ({auditUserDetail?.customerBookings?.length ?? 0})
+              </div>
+              {auditDetailLoading ? (
+                <div className="text-muted small py-2">Loading user history...</div>
+              ) : auditUserDetail?.customerBookings?.length > 0 ? (
+                <div className="audit-history-list">
+                  {auditUserDetail.customerBookings.map((cb) => (
+                    <div key={cb.id} className="audit-history-item">
+                      <div>
+                        <div style={{ fontWeight: 600, color: "#0f172a" }}>
+                          {cb.bookingReference} — {cb.package?.packageName || `Package #${cb.packageId}`}
+                        </div>
+                        <div style={{ fontSize: "0.72rem", color: "#64748b" }}>
+                          {cb.totalTravelers} traveler(s) • ₹{Number(cb.totalAmount || 0).toLocaleString("en-IN")}
+                        </div>
+                      </div>
+                      <span className="badge bg-light text-dark border">{cb.status}</span>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="text-muted small py-2 text-center bg-light rounded-3">
+                  No customer bookings recorded for this user.
                 </div>
               )}
             </div>
