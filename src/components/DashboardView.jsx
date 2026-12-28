@@ -53,16 +53,24 @@ export function DashboardView({ setCurrentView, searchQuery = "" }) {
       if (statsRes?.data) {
         setBookedRevenue(Number(statsRes.data.customerBookings?.bookedRevenue || 0));
         setCustomerBookingCount(Number(statsRes.data.customerBookings?.total || 0));
-        const mappedEnquiries = (statsRes.data.recentEnquiries || []).map((enq) => ({
-          id: enq.id,
-          name: enq.customerName,
-          email: enq.email,
-          phone: enq.phone,
-          destination: enq.package?.packageName || enq.destination || "General Enquiry",
-          message: enq.message,
-          status: enq.status === "NEW" ? "New" : enq.status,
-          date: new Date(enq.createdAt).toLocaleDateString("en-IN"),
-        }));
+        const mappedEnquiries = (statsRes.data.recentEnquiries || []).map((enq) => {
+          const dest = enq.package?.packageName || enq.destination || "General Enquiry";
+          const formattedDate = enq.createdAt
+            ? new Date(enq.createdAt).toLocaleDateString("en-IN")
+            : "";
+          return {
+            id: enq.id,
+            customerName: enq.customerName || "Guest",
+            email: enq.email || "",
+            phone: enq.phone || "",
+            destination: dest,
+            packageInterested: dest,
+            message: enq.message || "",
+            status: enq.status === "NEW" ? "New" : (enq.status || "New"),
+            date: formattedDate,
+            timeAgo: formattedDate,
+          };
+        });
         setEnquiries(mappedEnquiries);
       }
       const uStats = usersRes?.stats || {};
@@ -155,10 +163,10 @@ export function DashboardView({ setCurrentView, searchQuery = "" }) {
     if (!searchQuery.trim()) return enquiries;
     const q = searchQuery.toLowerCase();
     return enquiries.filter((e) =>
-      e.customerName.toLowerCase().includes(q) ||
-      e.destination.toLowerCase().includes(q) ||
-      e.phone.includes(q) ||
-      e.email.toLowerCase().includes(q)
+      (e.customerName || "").toLowerCase().includes(q) ||
+      (e.destination || "").toLowerCase().includes(q) ||
+      (e.phone || "").includes(q) ||
+      (e.email || "").toLowerCase().includes(q)
     );
   }, [enquiries, searchQuery]);
 
@@ -620,14 +628,14 @@ export function DashboardView({ setCurrentView, searchQuery = "" }) {
                   <div className="enquiry-top-line">
                     <div className="enquiry-customer-left">
                       <div className="enquiry-avatar-circle">
-                        {enq.customerName.slice(0, 2).toUpperCase()}
+                        {(enq.customerName || "G").slice(0, 2).toUpperCase()}
                       </div>
                       <div>
                         <span className="enquiry-cust-name">{enq.customerName}</span>
                         <div style={{ fontSize: "0.72rem", color: "#64748b" }}>{enq.phone}</div>
                       </div>
                     </div>
-                    <span className={`enquiry-badge ${enq.status.toLowerCase()}`}>
+                    <span className={`enquiry-badge ${(enq.status || "").toLowerCase()}`}>
                       {enq.status}
                     </span>
                   </div>

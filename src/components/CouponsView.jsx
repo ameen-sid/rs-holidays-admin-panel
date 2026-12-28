@@ -725,7 +725,6 @@ export function CouponsView({ currentView, setCurrentView, searchQuery: globalSe
               type="button"
               className="btn-create-coupon"
               onClick={handleOpenCreatePage}
-              style={{ backgroundColor: "#e11d48", borderColor: "#e11d48" }}
             >
               <i className="bi bi-plus-lg" />
               <span>Create Coupon</span>
@@ -808,11 +807,13 @@ export function CouponsView({ currentView, setCurrentView, searchQuery: globalSe
                 onChange={(e) => setStatusFilter(e.target.value)}
               >
                 <option value="All">All Status</option>
-                {couponStatusOptions.map((opt) => (
-                  <option key={opt} value={opt}>
-                    {opt}
-                  </option>
-                ))}
+                {couponStatusOptions
+                  .filter((opt) => opt !== "All")
+                  .map((opt) => (
+                    <option key={opt} value={opt}>
+                      {opt}
+                    </option>
+                  ))}
               </select>
 
               <select
@@ -854,7 +855,27 @@ export function CouponsView({ currentView, setCurrentView, searchQuery: globalSe
               Loading coupons...
             </div>
           ) : filteredCoupons.length === 0 ? (
-            <div className="text-center py-5 text-muted">No coupons available.</div>
+            <div className="coupons-empty-state">
+              <div className="coupons-empty-icon">
+                <i className="bi bi-ticket-perforated" />
+              </div>
+              <h4>No coupons found</h4>
+              <p>
+                {coupons.length === 0
+                  ? "Create your first promotional coupon or discount voucher to boost bookings."
+                  : "No coupons match your current search or filter criteria."}
+              </p>
+              {coupons.length === 0 && (
+                <button
+                  type="button"
+                  className="btn-create-coupon"
+                  onClick={handleOpenCreatePage}
+                >
+                  <i className="bi bi-plus-lg" />
+                  <span>Create First Coupon</span>
+                </button>
+              )}
+            </div>
           ) : viewMode === "cards" ? (
             <div className="coupons-cards-grid">
               {filteredCoupons.map((coupon) => {
