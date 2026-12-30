@@ -171,6 +171,10 @@ export function PackagesView({ currentView, setCurrentView, searchQuery }) {
   }, [currentPage, searchQuery]);
 
   useEffect(() => {
+    setCurrentPage(1);
+  }, [searchQuery]);
+
+  useEffect(() => {
     loadPackages();
   }, [loadPackages]);
 

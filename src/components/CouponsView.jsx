@@ -1,5 +1,6 @@
 import { useState, useMemo, useEffect, useCallback } from "react";
 import { packagesApi, couponsApi } from "../services/api";
+import { AdminPagination } from "./AdminPagination";
 import "../styles/Coupons.css";
 
 const discountTypes = ["Percentage", "Fixed"];
@@ -110,6 +111,8 @@ export function CouponsView({ currentView, setCurrentView, searchQuery: globalSe
   const [statusFilter, setStatusFilter] = useState("All");
   const [typeFilter, setTypeFilter] = useState("All");
   const [viewMode, setViewMode] = useState("cards"); // "cards" or "table"
+  const [currentPage, setCurrentPage] = useState(1);
+  const itemsPerPage = 8;
 
   // Active Selections
   const [editingCoupon, setEditingCoupon] = useState(null);
@@ -306,6 +309,17 @@ export function CouponsView({ currentView, setCurrentView, searchQuery: globalSe
       return true;
     });
   }, [coupons, statusFilter, typeFilter, effectiveSearch]);
+
+  // Pagination
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [localSearch, globalSearch, statusFilter, typeFilter]);
+
+  const totalPages = Math.ceil(filteredCoupons.length / itemsPerPage) || 1;
+  const paginatedCoupons = useMemo(() => {
+    const start = (currentPage - 1) * itemsPerPage;
+    return filteredCoupons.slice(start, start + itemsPerPage);
+  }, [filteredCoupons, currentPage, itemsPerPage]);
 
   // KPI Calculations
   const stats = useMemo(() => {
@@ -877,8 +891,9 @@ export function CouponsView({ currentView, setCurrentView, searchQuery: globalSe
               )}
             </div>
           ) : viewMode === "cards" ? (
-            <div className="coupons-cards-grid">
-              {filteredCoupons.map((coupon) => {
+            <>
+              <div className="coupons-cards-grid">
+                {paginatedCoupons.map((coupon) => {
                 const usagePercent =
                   coupon.usageLimit > 0 ? Math.round((coupon.usedCount / coupon.usageLimit) * 100) : 0;
                 return (
@@ -990,7 +1005,18 @@ export function CouponsView({ currentView, setCurrentView, searchQuery: globalSe
                   </div>
                 );
               })}
-            </div>
+              </div>
+              <div className="mt-3 border rounded-3 overflow-hidden shadow-sm">
+                <AdminPagination
+                  currentPage={currentPage}
+                  totalPages={totalPages}
+                  totalItems={filteredCoupons.length}
+                  itemsPerPage={itemsPerPage}
+                  itemLabel="coupons"
+                  onPageChange={setCurrentPage}
+                />
+              </div>
+            </>
           ) : (
             <div className="bookings-table-card">
               <div className="bookings-table-wrapper">
@@ -1011,7 +1037,7 @@ export function CouponsView({ currentView, setCurrentView, searchQuery: globalSe
                     </tr>
                   </thead>
                   <tbody>
-                    {filteredCoupons.map((c) => (
+                    {paginatedCoupons.map((c) => (
                       <tr key={c.id}>
                         <td>
                           <span className="coupon-code-badge" style={{ fontSize: "0.85rem", padding: "2px 8px" }}>
@@ -1090,6 +1116,14 @@ export function CouponsView({ currentView, setCurrentView, searchQuery: globalSe
                   </tbody>
                 </table>
               </div>
+              <AdminPagination
+                currentPage={currentPage}
+                totalPages={totalPages}
+                totalItems={filteredCoupons.length}
+                itemsPerPage={itemsPerPage}
+                itemLabel="coupons"
+                onPageChange={setCurrentPage}
+              />
             </div>
           )}
         </>

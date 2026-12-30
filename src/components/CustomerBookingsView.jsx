@@ -5,6 +5,7 @@ import {
   bookingsApi,
   usersApi,
 } from "../services/api";
+import { AdminPagination } from "./AdminPagination";
 import "../styles/CustomerBookings.css";
 
 const BOOKING_STATUSES = ["PENDING", "CONFIRMED", "COMPLETED", "CANCELLED"];
@@ -78,11 +79,13 @@ export function CustomerBookingsView({
   const [departuresList, setDeparturesList] = useState([]);
   const [metaLoaded, setMetaLoaded] = useState(false);
 
-  // Filters
+  // Filters & Pagination
   const [localSearch, setLocalSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [paymentFilter, setPaymentFilter] = useState("ALL");
   const [packageFilter, setPackageFilter] = useState("ALL");
+  const [currentPage, setCurrentPage] = useState(1);
+  const itemsPerPage = 10;
 
   // Modals
   const [reviewBooking, setReviewBooking] = useState(null);
@@ -188,6 +191,16 @@ export function CustomerBookingsView({
       );
     });
   }, [bookings, localSearch, globalSearch, statusFilter, paymentFilter, packageFilter]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [localSearch, globalSearch, statusFilter, paymentFilter, packageFilter]);
+
+  const totalPages = Math.ceil(filteredBookings.length / itemsPerPage) || 1;
+  const paginatedBookings = useMemo(() => {
+    const start = (currentPage - 1) * itemsPerPage;
+    return filteredBookings.slice(start, start + itemsPerPage);
+  }, [filteredBookings, currentPage, itemsPerPage]);
 
   // Departures filtered by selected package in form
   const availableDeparturesForPackage = useMemo(() => {
@@ -683,7 +696,7 @@ export function CustomerBookingsView({
                 </tr>
               </thead>
               <tbody>
-                {filteredBookings.map((b) => {
+                {paginatedBookings.map((b) => {
                   const primaryPassenger =
                     (b.passengers || []).find((p) => p.isPrimary) || b.passengers?.[0];
                   const isBusy = actionLoadingId === b.id;
@@ -807,6 +820,14 @@ export function CustomerBookingsView({
                 })}
               </tbody>
             </table>
+            <AdminPagination
+              currentPage={currentPage}
+              totalPages={totalPages}
+              totalItems={filteredBookings.length}
+              itemsPerPage={itemsPerPage}
+              itemLabel="bookings"
+              onPageChange={setCurrentPage}
+            />
           </div>
         )}
       </div>

@@ -1,5 +1,6 @@
 import { useState, useMemo, useEffect, useCallback } from "react";
 import { usersApi } from "../services/api";
+import { AdminPagination } from "./AdminPagination";
 import "../styles/Users.css";
 
 function formatRelativeTime(isoStr) {
@@ -162,6 +163,9 @@ export function UsersView({ searchQuery: globalSearch = "" }) {
   const effectiveSearch = (globalSearch || localSearch).trim().toLowerCase();
 
   // Filtered list (logged-in users sorted first, then newest registered)
+  const [currentPage, setCurrentPage] = useState(1);
+  const itemsPerPage = 10;
+
   const filteredUsers = useMemo(() => {
     return usersList
       .filter((user) => {
@@ -192,6 +196,16 @@ export function UsersView({ searchQuery: globalSearch = "" }) {
         return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
       });
   }, [usersList, roleFilter, sessionFilter, statusFilter, effectiveSearch]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [roleFilter, sessionFilter, statusFilter, effectiveSearch]);
+
+  const totalPages = Math.ceil(filteredUsers.length / itemsPerPage) || 1;
+  const paginatedUsers = useMemo(() => {
+    const start = (currentPage - 1) * itemsPerPage;
+    return filteredUsers.slice(start, start + itemsPerPage);
+  }, [filteredUsers, currentPage, itemsPerPage]);
 
   const handleApproveAgent = async (agentId, agentName) => {
     setActionLoadingId(agentId);
@@ -663,7 +677,7 @@ export function UsersView({ searchQuery: globalSearch = "" }) {
                     </td>
                   </tr>
                 ) : (
-                  filteredUsers.map((user) => {
+                  paginatedUsers.map((user) => {
                     const isAgent = (user.role || "").toUpperCase() === "AGENT";
                     const isOnline = Boolean(user.isLoggedIn);
                     const statusMeta = formatAccountStatus(user.accountStatus);
@@ -841,6 +855,14 @@ export function UsersView({ searchQuery: globalSearch = "" }) {
                 )}
               </tbody>
             </table>
+            <AdminPagination
+              currentPage={currentPage}
+              totalPages={totalPages}
+              totalItems={filteredUsers.length}
+              itemsPerPage={itemsPerPage}
+              itemLabel="users"
+              onPageChange={setCurrentPage}
+            />
           </div>
         )}
       </div>

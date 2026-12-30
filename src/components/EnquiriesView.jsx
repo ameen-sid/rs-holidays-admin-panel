@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
 import { enquiriesApi, usersApi } from "../services/api";
+import { AdminPagination } from "./AdminPagination";
 
 const STATUS_OPTIONS = ["ALL", "NEW", "ASSIGNED", "IN_PROGRESS", "FOLLOW_UP", "RESOLVED", "CLOSED"];
 const TYPE_OPTIONS = ["ALL", "USER_QUERY", "AGENT_QUERY", "SUPPORT", "PACKAGE_ENQUIRY", "CALLBACK"];
@@ -366,30 +367,15 @@ export function EnquiriesView({ searchQuery = "" }) {
         </div>
 
         {/* Pagination */}
-        {pagination.totalPages > 1 && (
-          <div className="d-flex justify-content-between align-items-center p-3 border-top small">
-            <span className="text-muted">
-              Page {pagination.page} of {pagination.totalPages} ({pagination.total} total)
-            </span>
-            <div className="btn-group btn-group-sm">
-              <button
-                type="button"
-                className="btn btn-outline-secondary"
-                disabled={page <= 1}
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
-              >
-                Prev
-              </button>
-              <button
-                type="button"
-                className="btn btn-outline-secondary"
-                disabled={page >= pagination.totalPages}
-                onClick={() => setPage((p) => p + 1)}
-              >
-                Next
-              </button>
-            </div>
-          </div>
+        {!loading && pagination.total > 0 && (
+          <AdminPagination
+            currentPage={pagination.page || page}
+            totalPages={pagination.totalPages || 1}
+            totalItems={pagination.total}
+            itemsPerPage={pagination.limit || 15}
+            itemLabel="enquiries"
+            onPageChange={setPage}
+          />
         )}
       </div>
 
