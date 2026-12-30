@@ -297,8 +297,8 @@ export function PackagesView({ currentView, setCurrentView, searchQuery }) {
       country: formData.country || "",
       fromPlace: formData.fromPlace || "",
       toPlace: formData.toPlace || formData.destination || "",
-      totalDays: Number(formData.totalDays || 0),
-      totalNights: Number(formData.totalNights || 0),
+      totalDays: Number(formData.totalDays) || 1,
+      totalNights: Number(formData.totalNights) || 0,
       activities: formData.activities || "",
       ratings: 0,
       prices: Number(formData.price || 0),
@@ -319,15 +319,15 @@ export function PackagesView({ currentView, setCurrentView, searchQuery }) {
     try {
       if (formData.id && typeof formData.id === "number") {
         await packagesApi.update(formData.id, payload);
-        triggerToast(`Package "${formData.name}" updated successfully in database!`);
+        triggerToast(`Package "${formData.name}" updated successfully!`);
       } else {
         await packagesApi.create(payload);
-        triggerToast(`Package "${formData.name}" created successfully in backend database!`);
+        triggerToast(`Package "${formData.name}" created successfully!`);
       }
       setCurrentView("all-packages");
       await loadPackages();
     } catch (err) {
-      alert(err.message || "Failed to save package to backend.");
+      alert(err.message || "Failed to save package.");
     } finally {
       setSubmitting(false);
     }
@@ -372,12 +372,12 @@ export function PackagesView({ currentView, setCurrentView, searchQuery }) {
 
   // CRUD: Delete Package from Backend
   const handleDeletePackage = async (id, name) => {
-    if (!window.confirm(`Are you sure you want to permanently delete "${name}" from the database?`)) {
+    if (!window.confirm(`Are you sure you want to permanently delete "${name}"?`)) {
       return;
     }
     try {
       await packagesApi.delete(id);
-      triggerToast(`Package "${name}" deleted from backend database.`);
+      triggerToast(`Package "${name}" deleted successfully.`);
       await loadPackages();
     } catch (err) {
       alert(err.message || "Failed to delete package.");
@@ -411,8 +411,8 @@ export function PackagesView({ currentView, setCurrentView, searchQuery }) {
                 <h1 className="pkg-header-title">{formData.id ? "Edit Package" : "Add New Package"}</h1>
                 <p className="pkg-header-subtitle">
                   {formData.id
-                    ? `Update tour package #${formData.id} directly in SQL Server database.`
-                    : "Create a new holiday package saved directly to backend API."}
+                    ? `Update tour package #${formData.id} details.`
+                    : "Create a new holiday package."}
                 </p>
               </div>
               <button
@@ -571,6 +571,18 @@ export function PackagesView({ currentView, setCurrentView, searchQuery }) {
                       value={formData.activities}
                       onChange={handleInputChange}
                       placeholder="e.g. Shikara ride, Gondola cable car, Trekking"
+                      className="pkg-input"
+                    />
+                  </div>
+
+                  <div className="field-group">
+                    <label className="field-label">Important Details</label>
+                    <textarea
+                      rows={2}
+                      name="importantDetails"
+                      value={formData.importantDetails}
+                      onChange={handleInputChange}
+                      placeholder="e.g. Carry valid ID proof, check-in timings, permit requirements..."
                       className="pkg-input"
                     />
                   </div>
@@ -849,7 +861,7 @@ export function PackagesView({ currentView, setCurrentView, searchQuery }) {
             <div>
               <h1 className="pkg-header-title">Packages Management</h1>
               <p className="pkg-header-subtitle">
-                Browse and manage real tour packages directly connected to SQL Server backend API.
+                Browse and manage all tour packages.
               </p>
             </div>
             <button
@@ -887,11 +899,11 @@ export function PackagesView({ currentView, setCurrentView, searchQuery }) {
             {loading ? (
               <div className="text-center py-5">
                 <div className="spinner-border text-danger mb-2" role="status" />
-                <p className="text-muted small">Loading packages from backend API...</p>
+                <p className="text-muted small">Loading packages...</p>
               </div>
             ) : packagesList.length === 0 ? (
               <div className="text-center py-5">
-                <p className="text-muted fs-5 mb-3">No packages found in the database.</p>
+                <p className="text-muted fs-5 mb-3">No packages found.</p>
                 <button
                   type="button"
                   className="btn-save-package"

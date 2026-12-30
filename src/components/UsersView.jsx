@@ -117,7 +117,7 @@ export function UsersView({ searchQuery: globalSearch = "" }) {
       setLastSyncedAt(new Date());
     } catch (err) {
       console.error("Failed to fetch live users:", err);
-      setError(err.message || "Unable to fetch live user data from backend.");
+      setError(err.message || "Unable to fetch user data.");
     } finally {
       if (!silent) setLoading(false);
     }
@@ -622,7 +622,7 @@ export function UsersView({ searchQuery: globalSearch = "" }) {
         {loading ? (
           <div className="text-center py-5">
             <div className="spinner-border spinner-border-sm text-danger me-2" role="status" />
-            <span className="text-muted">Loading live registered users from database...</span>
+            <span className="text-muted">Loading registered users...</span>
           </div>
         ) : error ? (
           <div className="alert alert-danger m-3 d-flex align-items-center justify-content-between">

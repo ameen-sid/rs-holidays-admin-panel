@@ -135,6 +135,18 @@ export function BookingsView({ currentView, setCurrentView, searchQuery: globalS
     loadBookings();
   }, [loadPackages, loadBookings]);
 
+  // Reset edit state when leaving edit mode or opening a fresh add-departure form
+  useEffect(() => {
+    if (currentView === "all-departures") {
+      setEditingBooking(null);
+    } else if ((currentView === "add-departure" || currentView === "add-booking") && !editingBooking) {
+      setFormData((prev) => ({
+        ...prev,
+        bookedSeats: 0,
+      }));
+    }
+  }, [currentView, editingBooking]);
+
   // Combined search term
   const effectiveSearch = (globalSearch || localSearch).trim().toLowerCase();
 
@@ -276,7 +288,7 @@ export function BookingsView({ currentView, setCurrentView, searchQuery: globalS
         vehicleNumber: formData.vehicleNumber.trim(),
         vehicleName: formData.vehicleName.trim(),
         totalSeats: Number(formData.totalSeats),
-        bookedSeats: Number(formData.bookedSeats || 0),
+        bookedSeats: editingBooking ? Number(formData.bookedSeats || 0) : 0,
         isWeekendTrip: Boolean(formData.isWeekendTrip),
         isLastMinute: Boolean(formData.isLastMinute),
         status: formData.status,
@@ -385,7 +397,7 @@ export function BookingsView({ currentView, setCurrentView, searchQuery: globalS
                 </h1>
                 <p className="pkg-header-subtitle">
                   {editingBooking
-                    ? "Update departure details, fleet vehicle, captain, or seat occupancy in database."
+                    ? "Update departure details, fleet vehicle, captain, or seat occupancy."
                     : "Schedule a new upcoming departure linked to a package with dedicated fleet, captain, and seating inventory."}
                 </p>
               </div>
@@ -716,7 +728,7 @@ export function BookingsView({ currentView, setCurrentView, searchQuery: globalS
               <div className="booking-stat-content">
                 <span className="booking-stat-label">Total Departures</span>
                 <span className="booking-stat-value">{kpiStats.totalDepartures}</span>
-                <span className="booking-stat-meta">Live in database</span>
+                <span className="booking-stat-meta">Scheduled trips</span>
               </div>
             </div>
 
@@ -860,7 +872,7 @@ export function BookingsView({ currentView, setCurrentView, searchQuery: globalS
                 <div className="spinner-border text-danger" role="status">
                   <span className="visually-hidden">Loading departures...</span>
                 </div>
-                <p className="text-muted mt-3 mb-0">Connecting to database and fetching upcoming departures...</p>
+                <p className="text-muted mt-3 mb-0">Loading upcoming departures...</p>
               </div>
             ) : error ? (
               <div className="alert alert-danger m-4 d-flex align-items-center justify-content-between">

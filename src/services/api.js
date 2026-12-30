@@ -3,7 +3,7 @@
  * Connects directly to backend at http://localhost:5000/api
  */
 
-const API_BASE_URL = (
+export const API_BASE_URL = (
   import.meta.env.VITE_API_BASE_URL ||
   (typeof window !== "undefined" && window.__API_BASE_URL__) ||
   "http://localhost:5000/api"
@@ -91,7 +91,13 @@ async function request(endpoint, options = {}) {
         window.location.replace("/");
       }
     }
-    const message = data?.message || `Request failed with status ${res.status}`;
+    const firstIssue =
+      Array.isArray(data?.errors) && data.errors.length > 0
+        ? data.errors[0]?.message
+        : null;
+    const message = firstIssue
+      ? `${data?.message || "Validation error"}: ${firstIssue}`
+      : data?.message || `Request failed with status ${res.status}`;
     throw new Error(message);
   }
 

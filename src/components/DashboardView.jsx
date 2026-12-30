@@ -250,7 +250,7 @@ export function DashboardView({ setCurrentView, searchQuery = "" }) {
           <div className="kpi-content-box">
             <span className="kpi-title-label">Live Packages</span>
             <span className="kpi-metric-val">{totalPackages}</span>
-            <span className="kpi-meta-badge">In SQL Server Database</span>
+            <span className="kpi-meta-badge">Published & active</span>
           </div>
        
         </div>
@@ -282,7 +282,7 @@ export function DashboardView({ setCurrentView, searchQuery = "" }) {
           </div>
           <div className="kpi-content-box">
             <span className="kpi-title-label">Total Departures</span>
-            <span className="kpi-metric-val">{totalBookings}</span>
+            <span className="kpi-metric-val">{bookings.length}</span>
             <span className="kpi-meta-badge positive">Scheduled fleet trips</span>
           </div>
         </div>
@@ -512,7 +512,7 @@ export function DashboardView({ setCurrentView, searchQuery = "" }) {
             </div>
 
             <div style={{ fontWeight: 700, fontSize: "0.85rem", color: "#0f172a", marginBottom: "8px", marginTop: "1rem" }}>
-              Active Packages in Database
+              Active Packages
             </div>
             <div className="popular-dest-list">
               {packages.slice(0, 4).map((p) => (

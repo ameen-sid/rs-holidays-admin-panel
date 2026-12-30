@@ -445,7 +445,7 @@ export function BlogsView({ currentView, setCurrentView, searchQuery: globalSear
                 </h1>
                 <p className="pkg-header-subtitle">
                   {editingBlog
-                    ? "Update article content, metadata, media, and publishing status in the database."
+                    ? "Update article content, metadata, media, and publishing status."
                     : "Create, format, and publish travel stories, destination guides, and articles for RS Holidays."}
                 </p>
               </div>
@@ -982,7 +982,7 @@ export function BlogsView({ currentView, setCurrentView, searchQuery: globalSear
               <div>
                 <div className="blog-stat-label">Total Posts</div>
                 <div className="blog-stat-value">{kpi.total}</div>
-                <div className="blog-stat-meta">In database</div>
+                <div className="blog-stat-meta">Total posts</div>
               </div>
             </div>
             <div className="blog-stat-card">
@@ -1099,7 +1099,7 @@ export function BlogsView({ currentView, setCurrentView, searchQuery: globalSear
           {loading ? (
             <div className="text-center py-5">
               <div className="spinner-border text-danger" role="status" />
-              <p className="text-muted mt-3">Loading blog posts from database...</p>
+              <p className="text-muted mt-3">Loading blog posts...</p>
             </div>
           ) : error ? (
             <div className="alert alert-danger d-flex align-items-center justify-content-between mx-0">
